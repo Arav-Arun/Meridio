@@ -1,0 +1,10 @@
+node_modules/
+target/
+dist/
+test_snapshots/
+.data/
+.env
+.env.*
+!.env.example
+!.env.production
+.DS_Store

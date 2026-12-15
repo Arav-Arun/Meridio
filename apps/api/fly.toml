@@ -1,0 +1,30 @@
+# Secrets, never in this file: RELAYER_SECRETS, DEPLOYER_SECRET and KEEPER_KEY. Set them with `fly secrets set`.
+app = "meridio-api"
+primary_region = "sin"
+
+[env]
+  PORT = "8788"
+  DATA_DIR = "/data"
+  IP_HEADER = "fly-client-ip"
+  WEB_ORIGIN = "https://meridioapp.xyz"
+
+# Locked files, sealed agreements and the keeper's keys. Run one machine only: limits and live updates are in memory.
+[mounts]
+  source = "meridio_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8788
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+[[http_service.checks]]
+  method = "GET"
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
