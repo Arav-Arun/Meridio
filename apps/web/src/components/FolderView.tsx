@@ -1,6 +1,6 @@
 import { type FileEntry, type Folder, type FolderPage, isDriveError, type Place } from "@meridio/core";
 import { Download, ExternalLink, FolderInput, FolderPlus, Gift, History, MoreHorizontal, Pencil, Share2, ShieldPlus, Tag, Trash2, Upload, Users } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { drive, network, useAction, useLive, useLoad } from "../lib/app.tsx";
 import { explorer, formatUntil } from "../lib/format.ts";
@@ -14,7 +14,7 @@ import { SellDialog } from "./SellDialog.tsx";
 import { ShareDialog } from "./ShareDialog.tsx";
 import { FormDialog, GiveDialog, GuardDialog, MoveDialog, NewFolderDialog, RenameDialog } from "./small-dialogs.tsx";
 import { BackLink, Button, Chip, EmptyState, ErrorNote, Menu, MenuItem, MenuLink, Skeleton } from "./ui.tsx";
-import { UploadArea, useUploads } from "./UploadArea.tsx";
+import { UploadQueue, useUploads } from "./UploadQueue.tsx";
 import { VersionsDialog } from "./VersionsDialog.tsx";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -34,6 +34,8 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
   const [dialog, setDialog] = useState<ReactNode>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const picker = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const uploads = useUploads(folder.id);
   const saving = useAction();
   const close = () => setDialog(null);
@@ -44,6 +46,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
   const owns = role === "owner";
   const manages = owns || role === "manager";
   const writes = (manages || role === "editor") && !isTeam;
+  const canDrop = (event: DragEvent) => writes && !dialog && event.dataTransfer.types.includes("Files");
   const place: Place = { folder: id };
   // People share what's inside My drive, never My drive itself.
   const shareable = manages && !isHome;
@@ -74,7 +77,36 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
   const shareFile = (file: FileEntry) => setDialog(<ShareDialog place={{ folder: id, file: file.id }} name={file.name} onClose={close} />);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className="relative flex flex-col gap-6"
+      onDragEnter={(event) => {
+        if (!canDrop(event)) return;
+        event.preventDefault();
+        dragDepth.current++;
+        setDraggingFiles(true);
+      }}
+      onDragOver={(event) => {
+        if (!canDrop(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDraggingFiles(false);
+      }}
+      onDrop={(event) => {
+        if (!canDrop(event)) return;
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDraggingFiles(false);
+        void uploads.add(event.dataTransfer.files);
+      }}
+    >
+      {draggingFiles && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-action bg-action-soft/95 text-lg font-semibold text-action">
+          Drop files to upload
+        </div>
+      )}
       {!isHome && <BackLink href={folder.parent ? (folder.parent === drive.home ? (isTeam ? "/teams" : "/drive") : `/drive/${folder.parent}`) : "/shared"} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
@@ -113,7 +145,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
         <TeamPeople id={id} canManage={manages} />
       ) : (
         <>
-          {writes && <UploadArea uploads={uploads} picker={picker} />}
+          {writes && <UploadQueue uploads={uploads} picker={picker} />}
           <FolderRows folders={folders.filter((child) => child.kind === "folder")} />
           {files.length > 0 && (
             <section className="flex flex-col gap-2.5">
