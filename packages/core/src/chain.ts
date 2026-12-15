@@ -1,0 +1,171 @@
+import { Account, Address, BASE_FEE, contract, hash, nativeToScVal, Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { type Bytes, concat, random, sha256, utf8 } from "./bytes.ts";
+import * as account from "./generated/account.ts";
+import * as directory from "./generated/directory.ts";
+import * as drive from "./generated/drive.ts";
+import type { Network } from "./networks.ts";
+
+/** One call to a contract, ready to be signed and sent. */
+export interface Call {
+  contract: string;
+  method: string;
+  args: xdr.ScVal[];
+  /** One plain sentence for the person signing. It ends up on Stellar, so it never mentions names or files. */
+  says: string;
+  /** Calls this one makes for the same person, such as a payment. */
+  calls?: Call[];
+}
+
+type Methods = Record<string, { args: object; result: unknown }>;
+
+/** A contract's description of itself, used to turn plain values into what it expects and back. */
+class Interface<M> {
+  readonly spec: contract.Spec;
+
+  constructor(spec: string[]) {
+    this.spec = new contract.Spec(spec);
+  }
+
+  args<N extends keyof M & string>(method: N, args: M[N] extends Methods[string] ? M[N]["args"] : never): xdr.ScVal[] {
+    return this.spec.funcArgsToScVals(method, args);
+  }
+
+  result<N extends keyof M & string>(method: N, value: xdr.ScVal): M[N] extends Methods[string] ? M[N]["result"] : never {
+    const result: unknown = this.spec.funcResToNative(method, value);
+    return (result instanceof contract.Ok ? result.unwrap() : result) as never;
+  }
+
+  type(name: string): xdr.ScSpecTypeDef {
+    return xdr.ScSpecTypeDef.scSpecTypeUdt(new xdr.ScSpecTypeUdt({ name }));
+  }
+}
+
+export const accountInterface = new Interface<account.Methods>(account.spec);
+export const directoryInterface = new Interface<directory.Methods>(directory.spec);
+export const driveInterface = new Interface<drive.Methods>(drive.spec);
+
+/** Whoever approves a call for an account: its owner, one of its devices, or the assistant. */
+export interface Signer {
+  account: string;
+  sign(payload: Bytes, says: string): Promise<account.Proof>;
+}
+
+/** How long a signature can wait before Stellar refuses it, in ledgers of about five seconds. */
+const SIGNATURE_LASTS = 60;
+
+/** Signs a permission for exactly one call, usable once. Meridio's relayer then sends it and pays the fee. */
+export async function authorize(network: Network, signer: Signer, call: Call, ledger: number): Promise<string> {
+  const invocation = invocationOf(call);
+  const address = new Address(signer.account).toScAddress();
+  const nonce = new DataView(random(8).buffer).getBigInt64(0);
+  const signatureExpirationLedger = ledger + SIGNATURE_LASTS;
+  const networkId = await sha256(utf8(network.passphrase));
+  const request = xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress(
+    new xdr.HashIdPreimageSorobanAuthorizationWithAddress({ networkId, nonce, signatureExpirationLedger, address, invocation }),
+  );
+  const proof = await signer.sign(await sha256(request.toXDR()), call.says);
+  const signature = accountInterface.spec.nativeToScVal(proof, accountInterface.type("Proof"));
+  const credentials = xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+    new xdr.SorobanAddressCredentials({ address, nonce, signatureExpirationLedger, signature }),
+  );
+  return new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: invocation }).toXDR("base64");
+}
+
+function invocationOf({ contract, method, args, calls = [] }: Call): xdr.SorobanAuthorizedInvocation {
+  const contractFn = new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: method, args });
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(contractFn),
+    subInvocations: calls.map(invocationOf),
+  });
+}
+
+/** An account only works with the drive it was made for, so each drive gives the same person a different address. */
+export const accountSalt = ({ drive: address }: Network, salt: Bytes): Bytes => new Uint8Array(hash(concat(salt, StrKey.decodeContract(address) as Bytes)));
+
+/** Where somebody's account lives. Worked out here, so nobody has to be trusted to say. */
+export function accountAddress(network: Network, salt: Bytes): string {
+  const { passphrase, deployer } = network;
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(utf8(passphrase)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({ address: new Address(deployer).toScAddress(), salt: accountSalt(network, salt) }),
+      ),
+    }),
+  );
+  return StrKey.encodeContract(hash(preimage.toXDR()));
+}
+
+export class ContractRefused extends Error {
+  /** The contract's own error number, if it gave one. */
+  readonly code: number | undefined;
+
+  constructor(detail: string) {
+    super(detail);
+    this.name = "ContractRefused";
+    const code = /Error\(Contract, #(\d+)\)/.exec(detail)?.[1];
+    this.code = code === undefined ? undefined : Number(code);
+  }
+}
+
+/** Reading costs nothing and needs no account, so any address can stand in as the sender. */
+const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+/** Reads contracts straight from Stellar. No server of ours is in between. */
+export class Chain {
+  readonly network: Network;
+  readonly rpc: rpc.Server;
+
+  constructor(network: Network) {
+    this.network = network;
+    this.rpc = new rpc.Server(network.rpcUrl);
+  }
+
+  async ledger(): Promise<number> {
+    return (await this.rpc.getLatestLedger()).sequence;
+  }
+
+  /** Whether this account is on Stellar yet. */
+  async exists(account: string): Promise<boolean> {
+    const contract = new xdr.LedgerKeyContractData({
+      contract: new Address(account).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+    });
+    return (await this.rpc.getLedgerEntries(xdr.LedgerKey.contractData(contract))).entries.length > 0;
+  }
+
+  async read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
+    const operation = Operation.invokeContractFunction({ contract, function: method, args });
+    const transaction = new TransactionBuilder(new Account(NOBODY, "0"), { fee: BASE_FEE, networkPassphrase: this.network.passphrase })
+      .addOperation(operation)
+      .setTimeout(30)
+      .build();
+    const answer = await this.rpc.simulateTransaction(transaction);
+    if (rpc.Api.isSimulationError(answer)) throw new ContractRefused(answer.error);
+    if (!answer.result) throw new Error("Stellar gave no answer");
+    return answer.result.retval;
+  }
+
+  async drive<N extends keyof drive.Methods>(method: N, args: drive.Methods[N]["args"]): Promise<drive.Methods[N]["result"]> {
+    return driveInterface.result(method, await this.read(this.network.drive, method, driveInterface.args(method, args as never)));
+  }
+
+  async directory<N extends keyof directory.Methods>(method: N, args: directory.Methods[N]["args"]): Promise<directory.Methods[N]["result"]> {
+    return directoryInterface.result(method, await this.read(this.network.directory, method, directoryInterface.args(method, args as never)));
+  }
+
+  async account<N extends "keys" | "owner">(address: string, method: N): Promise<account.Methods[N]["result"]> {
+    return accountInterface.result(method, await this.read(address, method, []));
+  }
+
+  async balance(token: string, who: string): Promise<bigint> {
+    return scValToNative(await this.read(token, "balance", [new Address(who).toScVal()])) as bigint;
+  }
+}
+
+/** A payment in any Stellar token. */
+export function transfer(token: string, from: string, to: string, amount: bigint, says: string): Call {
+  const args = [new Address(from).toScVal(), new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })];
+  return { contract: token, method: "transfer", args, says };
+}

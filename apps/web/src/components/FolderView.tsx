@@ -1,0 +1,164 @@
+import { type FileEntry, type Folder, type FolderPage, isDriveError, type Place } from "@meridio/core";
+import { Download, ExternalLink, FolderInput, FolderPlus, Gift, History, MoreHorizontal, Pencil, Share2, ShieldPlus, Tag, Trash2, Upload, Users } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { drive, network, useAction, useLive, useLoad } from "../lib/app.tsx";
+import { explorer, formatUntil } from "../lib/format.ts";
+import { saveFile, saveFolder } from "../lib/save.ts";
+import { ROLE } from "../lib/words.ts";
+import { AccessDialog, People } from "./AccessDialog.tsx";
+import { FilePreview } from "./FilePreview.tsx";
+import { HistoryDialog } from "./HistoryDialog.tsx";
+import { FileRows, FolderRows } from "./rows.tsx";
+import { SellDialog } from "./SellDialog.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
+import { FormDialog, GiveDialog, GuardDialog, MoveDialog, NewFolderDialog, RenameDialog } from "./small-dialogs.tsx";
+import { BackLink, Button, Chip, EmptyState, ErrorNote, Menu, MenuItem, MenuLink, Skeleton } from "./ui.tsx";
+import { UploadArea, useUploads } from "./UploadArea.tsx";
+import { VersionsDialog } from "./VersionsDialog.tsx";
+
+const icon = { size: 16, "aria-hidden": true } as const;
+
+export function FolderView({ id }: { id: string }) {
+  const { data, error } = useLoad(`page:${id}`, () => drive.page(id));
+  useLive([id]);
+  // Once somebody's access ends, what they were looking at goes too.
+  const gone = isDriveError(error) && (error.code === "no-access" || error.code === "not-found");
+  if (!data || gone) return error ? <div className="grid gap-4"><BackLink href="/drive">My drive</BackLink><ErrorNote error={error} /></div> : <Skeleton rows={5} />;
+  return <OpenFolder page={data} error={error} />;
+}
+
+function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderPage; error: unknown }) {
+  const [, go] = useLocation();
+  // One dialog at a time. Whatever opens it hands over the dialog itself.
+  const [dialog, setDialog] = useState<ReactNode>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const picker = useRef<HTMLInputElement>(null);
+  const uploads = useUploads(folder.id);
+  const saving = useAction();
+  const close = () => setDialog(null);
+
+  const { id, name, role, kind } = folder;
+  const isHome = id === drive.home;
+  const isTeam = kind === "team";
+  const owns = role === "owner";
+  const manages = owns || role === "manager";
+  const writes = (manages || role === "editor") && !isTeam;
+  const place: Place = { folder: id };
+  // People share what's inside My drive, never My drive itself.
+  const shareable = manages && !isHome;
+
+  const share = () => setDialog(<ShareDialog place={place} name={name} peopleOnly={isTeam} onClose={close} />);
+  const access = () => setDialog(<AccessDialog id={id} name={name} canManage={manages} onShare={share} onClose={close} />);
+  const select = (file: string) => setSelected((now) => (now.has(file) ? new Set([...now].filter((other) => other !== file)) : new Set([...now, file])));
+  const removeFiles = (ids: string[], label: string) =>
+    setDialog(
+      <FormDialog title={`Delete ${label}?`} action="Delete" danger onClose={close} onSubmit={async () => (await drive.deleteFiles(id, ids), setSelected(new Set()))}>
+        <p className="text-sm text-muted">It disappears for everyone, and anyone you shared it with loses access. Copies people already saved stay with them.</p>
+      </FormDialog>,
+    );
+
+  const moveFiles = (ids: string[]) => setDialog(<MoveDialog from={id} files={ids} onMoved={() => setSelected(new Set())} onClose={close} />);
+
+  const fileMenu = (file: FileEntry) => (
+    <>
+      <MenuItem icon={<Download {...icon} />} onClick={() => void saving.run(() => saveFile(file))}>Download</MenuItem>
+      <MenuItem icon={<History {...icon} />} onClick={() => setDialog(<VersionsDialog file={file} canWrite={writes} onClose={close} />)}>Versions and checks</MenuItem>
+      {file.alone && manages && <MenuItem icon={<Users {...icon} />} onClick={() => setDialog(<AccessDialog id={file.alone!} name={file.name} canManage onShare={() => shareFile(file)} onClose={close} />)}>Who can open it</MenuItem>}
+      {owns && <MenuItem icon={<Tag {...icon} />} onClick={() => setDialog(<SellDialog place={{ folder: id, file: file.id }} name={file.name} files={1} bytes={file.size} existing={file.alone} onClose={close} />)}>Sell</MenuItem>}
+      {writes && <MenuItem icon={<Pencil {...icon} />} onClick={() => setDialog(<RenameDialog name={file.name} onRename={(next) => drive.renameFile(file, next)} onClose={close} />)}>Rename</MenuItem>}
+      {writes && <MenuItem icon={<FolderInput {...icon} />} onClick={() => moveFiles([file.id])}>Move</MenuItem>}
+      {writes && <MenuItem icon={<Trash2 {...icon} />} danger onClick={() => removeFiles([file.id], file.name)}>Delete</MenuItem>}
+    </>
+  );
+  const shareFile = (file: FileEntry) => setDialog(<ShareDialog place={{ folder: id, file: file.id }} name={file.name} onClose={close} />);
+
+  return (
+    <div className="flex flex-col gap-6">
+      {!isHome && <BackLink href={folder.parent ? (folder.parent === drive.home ? (isTeam ? "/teams" : "/drive") : `/drive/${folder.parent}`) : "/shared"} />}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="truncate">{name}</h1>
+          {!isHome && (
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {role && <Chip>{owns ? "Yours" : ROLE[role]}</Chip>}
+              {folder.until !== null && <Chip tone="warn">{formatUntil(folder.until)}</Chip>}
+              {folder.guarded && <Chip tone="good"><ShieldPlus size={14} aria-hidden />Extra protection</Chip>}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {writes && <Button variant="primary" onClick={() => picker.current?.click()}><Upload {...icon} />Upload</Button>}
+          {shareable && <Button variant={isTeam ? "primary" : "secondary"} onClick={share}><Share2 {...icon} />{isTeam ? "Add people" : "Share"}</Button>}
+          {writes && isHome && <Button onClick={() => setDialog(<NewFolderDialog parent={folder} onMade={(made) => go(`/drive/${made.id}`)} onClose={close} />)}><FolderPlus {...icon} />New folder</Button>}
+          {!isHome && (
+            <Menu label="More for this folder" icon={<MoreHorizontal size={19} aria-hidden />} className="flex min-h-10 items-center rounded-[10px] border border-line bg-card px-3 hover:bg-paper">
+              {writes && <MenuItem icon={<FolderPlus {...icon} />} onClick={() => setDialog(<NewFolderDialog parent={folder} onMade={(made) => go(`/drive/${made.id}`)} onClose={close} />)}>New folder</MenuItem>}
+              {!isTeam && <MenuItem icon={<Users {...icon} />} onClick={access}>Who can open it</MenuItem>}
+              <MenuItem icon={<History {...icon} />} onClick={() => setDialog(<HistoryDialog id={id} name={name} onClose={close} />)}>History</MenuItem>
+              {files.length > 0 && <MenuItem icon={<Download {...icon} />} disabled={saving.busy} onClick={() => void saving.run(() => saveFolder(name, files))}>Download all</MenuItem>}
+              {writes && <MenuItem icon={<Pencil {...icon} />} onClick={() => setDialog(<RenameDialog name={name} onRename={(next) => drive.renameFolder(id, next)} onClose={close} />)}>Rename</MenuItem>}
+              {owns && !isTeam && <MenuItem icon={<Tag {...icon} />} onClick={() => setDialog(<SellDialog place={place} name={name} files={files.length} bytes={files.reduce((sum, file) => sum + file.size, 0)} existing={id} onClose={close} />)}>Sell</MenuItem>}
+              {owns && <MenuItem icon={<ShieldPlus {...icon} />} onClick={() => setDialog(<GuardDialog folder={folder} onClose={close} />)}>{folder.guarded ? "Turn off extra protection" : "Extra protection"}</MenuItem>}
+              {owns && <MenuItem icon={<Gift {...icon} />} onClick={() => setDialog(<GiveDialog id={id} name={name} onClose={close} />)}>Give to someone</MenuItem>}
+              <MenuLink icon={<ExternalLink {...icon} />} href={explorer("contract", network.drive)}>See the contract</MenuLink>
+              {owns && <MenuItem icon={<Trash2 {...icon} />} danger onClick={() => setDialog(<DeleteFolder folder={folder} onGone={() => go(isTeam ? "/teams" : "/drive")} onClose={close} />)}>Delete</MenuItem>}
+            </Menu>
+          )}
+        </div>
+      </div>
+      <ErrorNote error={error ?? saving.error} />
+
+      {isTeam ? (
+        <TeamPeople id={id} canManage={manages} />
+      ) : (
+        <>
+          {writes && <UploadArea uploads={uploads} picker={picker} />}
+          <FolderRows folders={folders.filter((child) => child.kind === "folder")} />
+          {files.length > 0 && (
+            <section className="flex flex-col gap-2.5">
+              <div className="flex min-h-10 items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold">{selected.size > 0 ? `${selected.size} selected` : files.length === 1 ? "1 file" : `${files.length} files`}</h2>
+                {selected.size > 0 && (
+                  <span className="flex gap-1">
+                    <Button variant="quiet" onClick={() => setSelected(new Set())}>Clear</Button>
+                    <Button variant="quiet" onClick={() => moveFiles([...selected])}><FolderInput {...icon} />Move</Button>
+                    <Button variant="quiet" className="text-danger" onClick={() => removeFiles([...selected], selected.size === 1 ? "this file" : `${selected.size} files`)}><Trash2 {...icon} />Delete</Button>
+                  </span>
+                )}
+              </div>
+              <FileRows files={files} selected={selected} {...(writes && { onSelect: select })} {...(manages && { onShare: shareFile })} menu={fileMenu}
+                onOpen={(file) => setDialog(<FilePreview file={file} onClose={close} />)} />
+            </section>
+          )}
+          {files.length === 0 && folders.every((child) => child.kind === "team") && (
+            <EmptyState title={isHome ? "Your drive is ready" : "Nothing in here yet"}>
+              {writes && <p>Add a file and it’s encrypted before it leaves this device. Share it for an hour, a week or until you say stop.</p>}
+              {writes && <Button variant="primary" onClick={() => picker.current?.click()}><Upload {...icon} />Choose files</Button>}
+            </EmptyState>
+          )}
+        </>
+      )}
+      {dialog}
+    </div>
+  );
+}
+
+function TeamPeople({ id, canManage }: { id: string; canManage: boolean }) {
+  const { data, error } = useLoad(`access:${id}`, () => drive.accessList(id));
+  return (
+    <section className="flex flex-col gap-3">
+      <p className="text-sm text-muted">Share a folder with this team, and everyone here can open it. Remove someone here, and they lose all of those folders at once.</p>
+      <ErrorNote error={error} />
+      {data ? <People id={id} access={data} canManage={canManage} /> : !error && <Skeleton rows={2} />}
+    </section>
+  );
+}
+
+function DeleteFolder({ folder, onGone, onClose }: { folder: Folder; onGone: () => void; onClose: () => void }) {
+  return (
+    <FormDialog title={`Delete ${folder.name}?`} action="Delete" danger onClose={onClose} onSubmit={async () => (await drive.deleteFolder(folder), onGone())}>
+      <p className="text-sm text-muted">Everyone loses access first, then it leaves your drive with everything in it. Copies people already saved stay with them.</p>
+    </FormDialog>
+  );
+}

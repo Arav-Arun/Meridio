@@ -1,0 +1,40 @@
+name: Deploy Meridio API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/api/**'
+      - 'packages/core/**'
+      - '.dockerignore'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/deploy-api.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meridio-api-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'Arav-Arun/Meridio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+        with:
+          version: '0.5.33'
+      - name: Deploy to Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy . --app meridio-api --config apps/api/fly.toml --dockerfile apps/api/Dockerfile --remote-only --ha=false
+      - name: Check API health
+        run: curl --fail --silent --show-error --retry 6 --retry-all-errors --max-time 15 https://meridio-api.fly.dev/health

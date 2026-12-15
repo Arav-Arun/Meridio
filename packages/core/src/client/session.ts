@@ -1,0 +1,183 @@
+import { type Bytes, fromHex, random, same, sha256, toHex } from "../bytes.ts";
+import { RemoteBlocks } from "../blocks.ts";
+import { accountAddress, accountInterface, authorize, type Call, Chain, directoryInterface, type Signer } from "../chain.ts";
+import { type Identity, identityFrom, type SigningKey, signingKey } from "../identity.ts";
+import type { Network } from "../networks.ts";
+import { Api } from "./api.ts";
+import { DriveError } from "./errors.ts";
+import { Receipts } from "./receipts.ts";
+import type { DeviceStore, Me, OwnerKey, Person } from "./types.ts";
+
+const DAY = 24 * 60 * 60;
+const DEVICE_DAYS = 30;
+/** Accounts belong to one set of contracts, so a session from another set is never picked up. */
+const savedAs = (ctx: Context) => `session:${ctx.chain.network.drive}`;
+
+export interface Settings {
+  network: Network;
+  apiUrl: string;
+  store: DeviceStore;
+}
+
+/** The signed-in person. */
+export interface Session extends Me {
+  identity: Identity;
+  device: SigningKey;
+}
+
+interface Saved extends Me {
+  secret: string;
+  device: string;
+}
+
+/** What every part of the client shares: the connections, who is signed in, and how calls are signed and sent. */
+export class Context {
+  readonly chain: Chain;
+  readonly api: Api;
+  readonly blocks: RemoteBlocks;
+  readonly receipts = new Receipts();
+  readonly store: DeviceStore;
+  /** Half A of every folder seen so far. */
+  readonly halves = new Map<string, Bytes>();
+  readonly secrets = new Map<string, Promise<Bytes>>();
+  private current: Session | null = null;
+  private readonly people = new Map<string, Promise<Person>>();
+
+  constructor({ network, apiUrl, store }: Settings) {
+    this.chain = new Chain(network);
+    this.api = new Api(apiUrl);
+    this.blocks = new RemoteBlocks(apiUrl);
+    this.store = store;
+  }
+
+  get session(): Session {
+    if (!this.current) throw new DriveError("signed-out");
+    return this.current;
+  }
+
+  get me(): Me | null {
+    return this.current && publicPart(this.current);
+  }
+
+  begin(session: Session): Me {
+    this.halves.clear();
+    this.secrets.clear();
+    this.halves.set(toHex(session.identity.home.id), session.identity.home.half);
+    this.current = session;
+    return publicPart(session);
+  }
+
+  end(): void {
+    this.current = null;
+    this.halves.clear();
+    this.secrets.clear();
+  }
+
+  /** The same person and connections, but everything is signed with another key. */
+  actingWith(device: SigningKey): Context {
+    const other = Object.assign(Object.create(Context.prototype) as Context, this);
+    other.current = { ...this.session, device };
+    return other;
+  }
+
+  /** Signs with this device's key, which handles everyday work without a prompt. */
+  send(call: Call): Promise<string> {
+    const { account, device } = this.session;
+    return this.sendAs({ account, sign: async (payload) => keyProof(device, payload) }, call);
+  }
+
+  async sendAs(signer: Signer, call: Call): Promise<string> {
+    const permission = await authorize(this.chain.network, signer, call, await this.chain.ledger());
+    return this.api.relay(call, [permission]);
+  }
+
+  person(account: string): Promise<Person> {
+    let person = this.people.get(account);
+    if (!person) {
+      person = this.chain.directory("profile", { account }).then((profile) => ({ account, name: profile?.name ?? null }));
+      person.catch(() => this.people.delete(account));
+      this.people.set(account, person);
+    }
+    return person;
+  }
+
+  /** Somebody's public box key, checked against the fingerprint on Stellar. */
+  async boxKey(account: string): Promise<Bytes> {
+    const profile = await this.chain.directory("profile", { account });
+    if (!profile) throw new DriveError("no-such-person", `${account} hasn't set up Meridio`);
+    return this.blocks.get(new Uint8Array(profile.keys));
+  }
+}
+
+const keyProof = (key: SigningKey, payload: Bytes) =>
+  ({ tag: "Key", values: [{ key: key.public, signature: key.sign(payload) }] }) as const;
+
+const publicPart = ({ account, name, owner }: Me): Me => ({ account, name, owner });
+
+/** Signs in on this device. The owner approves once, and then this device's own key does the everyday work. */
+export async function signIn(ctx: Context, key: OwnerKey): Promise<Me> {
+  const address = accountAddress(ctx.chain.network, key.salt);
+  const device = signingKey(random(32));
+  const until = BigInt(Math.floor(Date.now() / 1000) + DEVICE_DAYS * DAY);
+  if (!(await ctx.chain.exists(address))) {
+    if (!key.owner) throw new DriveError("not-found", "This passkey has no account here");
+    // Nobody else can know a passkey made a moment ago, so its account can start with this device already in it.
+    await ctx.api.createAccount(key.salt, key.owner, key.owner.tag === "Passkey" ? { id: device.public, until } : undefined);
+  }
+  // Somebody else made this account, so check that it really answers to this owner before trusting it.
+  const [owner, keys] = await Promise.all([ctx.chain.account(address, "owner"), ctx.chain.account(address, "keys")]);
+  if (key.owner && (owner.tag !== key.owner.tag || !same(owner.values[0], key.owner.values[0]))) throw new DriveError("wrong-keys", "This account has another owner");
+
+  const identity = identityFrom(key.secret);
+  const profile = await ctx.chain.directory("profile", { account: address });
+  if (profile && !same(profile.keys, await sha256(identity.boxes.public))) {
+    throw new DriveError("wrong-keys", "This wallet gave different keys than last time");
+  }
+  if (!keys.some(([id]) => same(id, device.public))) await ctx.sendAs({ account: address, sign: key.sign }, addDevice(address, device.public, until));
+  const me = ctx.begin({ account: address, name: profile?.name ?? null, owner: owner.tag, identity, device });
+  await save(ctx);
+  return me;
+}
+
+const addDevice = (account: string, id: Bytes, until: bigint): Call => ({
+  contract: account,
+  method: "add_key",
+  args: accountInterface.args("add_key", { id, key: { until, reach: { tag: "Device", values: undefined } } }),
+  says: `Let this device open and manage my Meridio files for ${DEVICE_DAYS} days. It can't spend money or give folders away.`,
+});
+
+export async function restore(ctx: Context): Promise<Me | null> {
+  const bytes = await ctx.store.get(savedAs(ctx));
+  if (!bytes) return null;
+  const { secret, device, ...me } = JSON.parse(new TextDecoder().decode(bytes)) as Saved;
+  return ctx.begin({ ...me, identity: identityFrom(fromHex(secret, 32)), device: signingKey(fromHex(device, 32)) });
+}
+
+export async function claimName(ctx: Context, name: string): Promise<Me> {
+  const { account, identity } = ctx.session;
+  const keys = await ctx.blocks.put(identity.boxes.public);
+  await ctx.send({
+    contract: ctx.chain.network.directory,
+    method: "claim",
+    args: directoryInterface.args("claim", { account, name, keys }),
+    says: "Take a name on Meridio.",
+  });
+  const me = ctx.begin({ ...ctx.session, name });
+  await save(ctx);
+  return me;
+}
+
+/** Ends this device's key on Stellar, then forgets everything kept here. */
+export async function signOut(ctx: Context): Promise<void> {
+  const { account, device } = ctx.session;
+  const args = accountInterface.args("remove_key", { id: device.public });
+  await ctx.send({ contract: account, method: "remove_key", args, says: "Sign this device out." }).catch(() => undefined);
+  await ctx.store.delete(savedAs(ctx));
+  ctx.end();
+}
+
+async function save(ctx: Context): Promise<void> {
+  const { identity, device, ...me } = ctx.session;
+  const saved: Saved = { ...me, secret: toHex(identity.secret), device: toHex(device.secret) };
+  await ctx.store.set(savedAs(ctx), new TextEncoder().encode(JSON.stringify(saved)));
+}

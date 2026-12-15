@@ -1,279 +1,179 @@
-// Sends real files through Stellar testnet and a local server. Run with `pnpm --filter @meridio/api run live`.
+// Runs a whole story on testnet with two new people, through a server that is already running (pnpm run dev).
+// It uses the same client as the website, so whatever passes here works there.
 import assert from "node:assert/strict";
-import { createHash, createSign, generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { serve } from "@hono/node-server";
+import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import {
-  type Account,
-  boxKeys,
-  type Bytes,
-  concat,
-  Meridio,
-  MeridioError,
-  passkeySignature,
-  type Payer,
-  random,
-  type SentPass,
-  type ShareOptions,
-  testnet,
-  toBase64Url,
-  utf8,
-  walletSignature,
-} from "@meridio/core";
-import { Accounts } from "../src/accounts.ts";
-import { createApp } from "../src/app.ts";
-import { DiskBlobs } from "../src/blobs.ts";
+import { type DeviceStore, Drive, type DriveErrorCode, isDriveError, type OwnerKey, random, sha256, stellarProof, walletMessage, walletSalt } from "@meridio/core";
 import { config } from "../src/config.ts";
-import { DealKeeper } from "../src/deals.ts";
-import { DealStore } from "../src/dealStore.ts";
-import { Limits } from "../src/limits.ts";
-import { Sales } from "../src/sales.ts";
-import { Signals } from "../src/signals.ts";
-import { Stellar } from "../src/stellar.ts";
-import { openDatabase, Store } from "../src/store.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "meridio-"));
-const stellar = new Stellar(config.rpcUrl, testnet, config.relayerSecrets);
-const database = openDatabase(dir);
-const store = new Store(database, config.keeperKey);
-const dealStore = new DealStore(database, config.keeperKey);
-const accounts = new Accounts(stellar, testnet, config.deployerSecret);
-const signals = new Signals();
-const deals = new DealKeeper({ stellar, accounts, dealStore, signals, network: testnet });
-const app = createApp({
-  network: testnet,
-  stellar,
-  store,
-  sales: new Sales(stellar, store),
-  deals,
-  dealStore,
-  accounts,
-  blobs: new DiskBlobs(dir),
-  limits: new Limits(),
-  signals,
-  visitor: () => "test",
-});
-const server = serve({ fetch: app.fetch, port: 0 });
-const address = server.address();
-if (!address || typeof address === "string") throw new Error("The server didn't start");
-const meridio = new Meridio(`http://localhost:${address.port}`, testnet);
-
+const { network } = config;
+const API = process.env.API ?? "http://localhost:8788";
+const DAY = 24 * 60 * 60;
 const now = () => Math.floor(Date.now() / 1000);
-const code = (error: string) => (e: unknown) => e instanceof MeridioError && e.code === error;
 
-async function send(sent: SentPass, { files, ...options }: ShareOptions & { files: File[] }) {
-  return meridio.publish(sent, await meridio.store(files), options);
+function memory(): DeviceStore {
+  const kept = new Map<string, Uint8Array>();
+  return {
+    get: async (key) => kept.get(key) ?? null,
+    set: async (key, value) => void kept.set(key, value),
+    delete: async (key) => void kept.delete(key),
+  };
 }
 
-async function timed<T>(label: string, work: Promise<T>): Promise<T> {
+/** Signs the way a Stellar wallet does. */
+async function wallet(): Promise<OwnerKey> {
+  const pair = Keypair.random();
+  const sign = (text: string) => new Uint8Array(pair.sign(createHash("sha256").update(`Stellar Signed Message:\n${text}`).digest()));
+  const owner = { tag: "Stellar" as const, values: [new Uint8Array(pair.rawPublicKey())] as const };
+  return {
+    owner,
+    salt: await walletSalt(owner),
+    secret: await sha256(sign("Unlock my Meridio files")),
+    sign: async (payload, says) => stellarProof(says, sign(walletMessage(says, payload))),
+  };
+}
+
+async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
   const start = performance.now();
-  const result = await work;
-  console.log(`✔ ${label}: ${((performance.now() - start) / 1000).toFixed(1)}s`);
+  const result = await work();
+  console.log(`✓ ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)`);
   return result;
 }
 
-/** Signs the way a phone's passkey does, without the phone. */
-async function passkeyAccount(): Promise<{ salt: Bytes; account: Account; payer: Payer }> {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const salt = random(32);
-  const account = await meridio.createAccount(salt, new Uint8Array(publicKey.export({ type: "spki", format: "der" }).subarray(-65)));
-  const sign = async (payload: Bytes) => {
-    const clientData = utf8(`{"type":"webauthn.get","challenge":"${toBase64Url(payload)}","origin":"http://localhost"}`);
-    const deviceData = concat(random(32), Uint8Array.of(0x05, 0, 0, 0, 1));
-    const signed = concat(deviceData, createHash("sha256").update(clientData).digest());
-    return passkeySignature(deviceData, clientData, createSign("sha256").update(signed).sign(privateKey));
-  };
-  return { salt, account, payer: { address: account.address, sign } };
-}
+const refused = (code: DriveErrorCode) => (error: unknown) => isDriveError(error) && error.code === code;
+const text = (content: string, name: string) => ({ name, data: new Blob([content], { type: "text/plain" }) });
 
-const XLM = 10_000_000n;
+const tag = Buffer.from(random(4)).toString("hex");
+const [ana, rahul] = [Drive.connect({ network, apiUrl: API, store: memory() }), Drive.connect({ network, apiUrl: API, store: memory() })];
+const [anaKey, rahulKey] = [await wallet(), await wallet()];
 
-async function until(done: () => Promise<boolean>): Promise<void> {
-  for (let tries = 0; !(await done()); tries++) {
-    assert.ok(tries < 60, "waited too long");
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+await step("Both sign in without owning any XLM", () => Promise.all([ana.signIn(anaKey), rahul.signIn(rahulKey)]));
+await step("Both take a name and get a drive", () => Promise.all([ana.claimName(`ana-${tag}`), rahul.claimName(`rahul-${tag}`)]));
+
+const work = await step("Ana makes a folder", () => ana.createFolder(ana.home, "Work"));
+await step("Ana uploads two files", () => ana.upload(work.id, [text("You are hired", "Offer letter.txt"), text("My notes", "Notes.txt")]));
+const [offer, notes] = (await ana.page(work.id)).files;
+assert(offer && notes);
+
+const friend = await ana.findPerson(`@rahul-${tag}`);
+await step("Ana shares the offer letter alone", () => ana.share({ folder: work.id, file: offer.id }, friend, { role: "viewer", until: now() + DAY }));
+const shared = await step("Rahul finds it", async () => {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const [item] = await rahul.received();
+    if (item) return item;
+    await sleep(1000);
   }
-}
+  throw new Error("The indexer didn't pick up the shared file in time");
+});
+assert.equal(shared.folder.name, "Offer letter.txt");
+const received = await step("Rahul opens it", async () => {
+  const { files } = await rahul.page(shared.folder.id);
+  assert.equal(files.length, 1);
+  assert.equal(await (await rahul.download(files[0]!)).text(), "You are hired");
+  return files[0]!;
+});
+await assert.rejects(rahul.page(work.id), refused("no-access"));
+console.log("✓ Rahul can't open the folder around it");
 
-/** Two people who don't trust each other: a deal, two stages, one change request, one silence and one refund. */
-async function wholeDeal(): Promise<void> {
-  const [maker, client, stranger] = await Promise.all([passkeyAccount(), passkeyAccount(), passkeyAccount()]);
-  const balances = async () => [await meridio.balance(client.payer.address), await meridio.balance(maker.payer.address)];
-  const agreement = { title: "Logo", scope: "One logo, two rounds", maker: "Asha", client: "Ben", stages: ["Draft", "Final", "Extra"] };
-  const terms = { deposit: 10n * XLM, stages: [20n * XLM, 30n * XLM, 5n * XLM], lasts: 75, review: 20, signBy: now() + 600, agreement };
-  const secret = toBase64Url(await timed("offer a deal", meridio.deals.offer(terms, maker.payer)));
-  const look = () => meridio.deals.look(secret);
+await step("Ana uploads a new version, and Rahul sees it", async () => {
+  await ana.upload(work.id, [text("You are hired, with a raise", "Offer letter.txt")]);
+  const { files } = await rahul.page(shared.folder.id);
+  assert.equal(await (await rahul.download(files[0]!)).text(), "You are hired, with a raise");
+  assert.equal((await ana.versions(files[0]!)).length, 2);
+});
+await step("Ana checks an old copy against it", async () => {
+  assert.equal((await ana.checkCopy(offer, new Blob(["You are hired"])))?.version, 1);
+  assert.equal(await ana.checkCopy(offer, new Blob(["You are fired"])), null);
+});
 
-  const offer = await look();
-  assert.equal(offer.agreement.scope, agreement.scope);
-  assert.equal(offer.signed, undefined);
-  await assert.rejects(meridio.deals.sign(offer, client.payer), code("too-little"));
-  const start = await meridio.topUp(client.payer.address);
-  const waiting = meridio.deals.look(secret, offer.version);
-  const { tx } = await timed("the client signs: deposit paid, the rest held", meridio.deals.sign(offer, client.payer));
-  console.log(`  https://stellar.expert/explorer/testnet/tx/${tx}`);
-  assert.equal((await waiting).signed?.held, 55n * XLM, "the maker's screen updates by itself");
-  assert.deepEqual(await balances(), [start - 65n * XLM, 10n * XLM]);
-  await assert.rejects(meridio.deals.sign(offer, stranger.payer), MeridioError);
+await step("The assistant shares the folder by itself, within its limits", () =>
+  ana.withAssistant({ actions: ["share"], folders: [work.id], uses: 1 }, (assistant) => assistant.share({ folder: work.id }, friend, { role: "editor", until: null })),
+);
+await assert.rejects(
+  ana.withAssistant({ actions: ["share"], folders: [work.id], uses: 1 }, (assistant) => assistant.unshareEveryone(work.id)),
+  refused("refused"),
+);
+console.log("✓ Stellar stops the assistant from doing anything else");
+await step("Rahul adds a file as an editor", () => rahul.upload(work.id, [text("From Rahul", "Hello.txt")]));
+assert.equal((await ana.page(work.id)).files.length, 3);
 
-  const draft = new File([crypto.getRandomValues(new Uint8Array(60_000))], "draft.png", { type: "image/png" });
-  await assert.rejects(meridio.deals.deliver(await look(), [draft], "", stranger.payer), MeridioError);
-  await timed("deliver a locked file", meridio.deals.deliver(await look(), [draft], "First look", maker.payer));
-  let deal = await look();
-  let [delivery] = deal.deliveries;
-  assert.equal(delivery?.envelope.about.files[0]?.name, "draft.png");
-  await assert.rejects(meridio.deals.open(delivery), code("needs-payment"));
-  await assert.rejects(meridio.deals.accept(deal, delivery, maker.payer), MeridioError);
-  await timed("the client asks for changes", meridio.deals.askChanges(deal, delivery, "Bigger, please", client.payer));
-  deal = await look();
-  assert.equal(deal.deliveries[0]?.changes, "Bigger, please");
-  assert.equal(deal.deliveries[0]?.half, undefined);
-  assert.deepEqual(await balances(), [start - 65n * XLM, 10n * XLM]);
+await step("Ana removes everyone", () => ana.unshareEveryone(work.id));
+await assert.rejects(rahul.page(work.id), refused("no-access"));
+console.log("✓ Rahul can't open the folder any more");
+await step("Ana removes Rahul from the letter", () => ana.unshare(shared.folder.id, [{ id: friend.account, kind: "person" }]));
+await assert.rejects(rahul.download(received), refused("no-access"));
 
-  await meridio.deals.deliver(deal, [draft], "Bigger", maker.payer);
-  deal = await look();
-  const accepted = await timed("accept: pays and unlocks together", meridio.deals.accept(deal, deal.deliveries[1]!, client.payer));
-  console.log(`  https://stellar.expert/explorer/testnet/tx/${accepted.tx}`);
-  deal = await look();
-  delivery = deal.deliveries[1]!;
-  const [file] = await meridio.deals.open(delivery);
-  assert.deepEqual(new Uint8Array(await file!.arrayBuffer()), new Uint8Array(await draft.arrayBuffer()));
-  assert.equal(deal.deliveries[0]?.half, undefined, "the refused draft stays locked");
-  assert.deepEqual(await balances(), [start - 65n * XLM, 30n * XLM]);
+const link = await step("Ana makes a link", () => ana.shareByLink({ folder: work.id, file: notes.id }, { role: "viewer", until: now() + DAY }));
+await step("Somebody without an account opens it", async () => {
+  const visitor = Drive.connect({ network, apiUrl: API, store: memory() });
+  const { files } = await visitor.openLink(link);
+  assert.equal(await (await files[0]!.load()).text(), "My notes");
+});
 
-  await meridio.deals.deliver(deal, [draft], "Final", maker.payer);
-  // Pretends a minute has passed for the keeper. Stellar's own clock still decides.
-  const sweep = async () => {
-    database.exec("UPDATE deals SET check_at = 0 WHERE check_at IS NOT NULL");
-    await deals.sweep();
-  };
-  await timed("silence pays the maker", until(async () => (await sweep(), (await look()).signed?.paid === 2)));
-  await timed("lateness refunds the client", until(async () => (await sweep(), (await look()).signed?.held === 0n)));
-  assert.deepEqual(await balances(), [start - 60n * XLM, 60n * XLM]);
+await step("Ana sorts her files into folders", async () => {
+  const { files } = await ana.page(work.id);
+  const groups = await ana.planGroups(work.id, [{ name: "Letters", files: [files[0]!.id] }, { name: "Other", files: [files[2]!.id] }]);
+  await ana.organize(work.id, groups);
+  const page = await ana.page(work.id);
+  assert.deepEqual(page.folders.map((folder) => folder.name).sort(), ["Letters", "Other"]);
+  assert.equal(page.files.length, 1);
+});
 
-  const early = toBase64Url(await meridio.deals.offer({ ...terms, lasts: 3600 }, maker.payer));
-  await meridio.deals.sign(await meridio.deals.look(early), client.payer);
-  const ending = await meridio.deals.look(early);
-  assert.equal((await meridio.deals.split(ending, 15n * XLM, client.payer)).tx, undefined);
-  await timed("both agree to stop early", meridio.deals.split(ending, 15n * XLM, maker.payer));
-  assert.deepEqual(await balances(), [start - 85n * XLM, 85n * XLM]);
+await step("Ana moves the notes and opens them in their new folder", async () => {
+  const destination = (await ana.page(work.id)).folders.find((folder) => folder.name === "Other");
+  assert(destination);
+  await ana.move(work.id, destination.id, [notes.id]);
+  assert.equal((await ana.page(work.id)).files.length, 0);
+  const moved = (await ana.page(destination.id)).files.find((file) => file.name === notes.name);
+  assert(moved);
+  assert.equal(await (await ana.download(moved)).text(), "My notes");
+});
 
-  const regret = toBase64Url(await meridio.deals.offer({ ...terms, deposit: 1n }, maker.payer));
-  const gone = await meridio.deals.look(regret);
-  await timed("take an offer back", meridio.deals.withdraw(gone, maker.payer));
-  await assert.rejects(meridio.deals.sign(gone, client.payer), code("not-found"));
-}
+await step("Rahul buys Ana's research for 2 test USDC", async () => {
+  const research = await ana.createFolder(ana.home, "Research");
+  await ana.upload(research.id, [text("Secret findings", "Paper.txt")]);
+  const listing = { title: "Research", about: "A paper", files: 1, bytes: 15 };
+  const price = 20_000_000n;
+  await ana.sell({ folder: research.id }, { price, token: network.usdc, days: 30, payees: [{ to: ana.me!.account, percent: 100 }], listing });
+  await assert.rejects(rahul.page(research.id), refused("no-access"));
+  await rahul.topUp();
+  const funded = await rahul.balance(network.usdc);
+  assert(funded >= price);
+  const quote = await rahul.forSale(research.id);
+  await assert.rejects(rahul.buy(rahulKey, { ...quote, token: network.xlm }), refused("stale"));
+  await assert.rejects(rahul.buy(rahulKey, { ...quote, days: 0 }), refused("stale"));
+  await rahul.buy(rahulKey, quote);
+  const { files } = await rahul.page(research.id);
+  assert.equal(await (await rahul.download(files[0]!)).text(), "Secret findings");
+  assert.equal(await ana.balance(network.usdc), price);
+  assert.equal(await rahul.balance(network.usdc), funded - price);
+});
 
-try {
-  const photo = crypto.getRandomValues(new Uint8Array(60_000));
-  const big = new Uint8Array(5_000_000).map((_, i) => i % 251);
-  const files = [new File([photo], "photo.jpg", { type: "image/jpeg" }), new File([big], "video.mp4", { type: "video/mp4" })];
+await step("Ana protects a folder with a quantum-safe signature and still shares it", async () => {
+  await ana.setGuard(anaKey, work.id, true);
+  await ana.share({ folder: work.id }, friend, { role: "viewer", until: null });
+  assert.equal((await rahul.page(work.id)).folder.guarded, true);
+});
+await step("Ana gives the folder to Rahul", async () => {
+  await ana.offerOwnership(anaKey, work.id, friend);
+  await rahul.acceptOwnership(rahulKey, work.id);
+  assert.equal((await rahul.page(work.id)).folder.role, "owner");
+  // One Rahul has never opened, so nothing about it is remembered on his side.
+  const album = await ana.createFolder(ana.home, "Album");
+  await ana.upload(album.id, [text("Beach", "Goa.txt")]);
+  await ana.offerOwnership(anaKey, album.id, friend);
+  await rahul.acceptOwnership(rahulKey, album.id);
+  const { folders } = await rahul.page(rahul.home);
+  assert.deepEqual(folders.map(({ name }) => name).sort(), ["Album", work.name].sort());
+  const { files } = await rahul.page(album.id);
+  assert.equal(await (await rahul.download(files[0]!)).text(), "Beach");
+  await assert.rejects(ana.page(album.id), refused("no-access"));
+});
 
-  const { pass, sent } = meridio.newPass();
-  // The receiver scans first, while the sender is still uploading.
-  const looking = meridio.look(sent.secret);
-  const { tx } = await timed("send 5 MB and confirm on Stellar", send(sent, { files, note: "Hello", endsAt: now() + 3600, opens: 1 }));
-  console.log(`  https://stellar.expert/explorer/testnet/tx/${tx}`);
-  const incoming = await timed("receiver sees the note", looking);
-  assert.equal(incoming.envelope?.about.note, "Hello");
-
-  const phone = boxKeys();
-  const opened = await timed("open on one device", meridio.open(incoming, phone));
-  console.log(`  https://stellar.expert/explorer/testnet/tx/${opened.tx}`);
-  assert.deepEqual(opened.files.map((f) => f.name), ["photo.jpg", "video.mp4"]);
-  assert.deepEqual(new Uint8Array(await opened.files[0]!.arrayBuffer()), photo);
-  assert.deepEqual(new Uint8Array(await opened.files[1]!.arrayBuffer()), big);
-
-  await timed("open again on the same device", meridio.open(incoming, phone));
-  await assert.rejects(meridio.open(incoming, boxKeys()), code("used"));
-  console.log("✔ a second device is refused");
-
-  const race = meridio.newPass().sent;
-  await send(race, { files: files.slice(0, 1), endsAt: now() + 3600, opens: 1 });
-  const prize = await meridio.look(race.secret);
-  const results = await Promise.allSettled([1, 2, 3].map(() => meridio.open(prize, boxKeys())));
-  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-  assert.ok(results.every((r) => r.status === "fulfilled" || code("used")(r.reason)));
-  console.log("✔ three devices race, exactly one wins");
-
-  const short = meridio.newPass().sent;
-  const endsAt = now() + 25;
-  await send(short, { files: files.slice(0, 1), endsAt, opens: 5 });
-  const brief = await meridio.look(short.secret);
-  const early = boxKeys();
-  await meridio.open(brief, early);
-  await new Promise((resolve) => setTimeout(resolve, (endsAt - now() + 8) * 1000));
-  await assert.rejects(meridio.open(brief, early), code("ended"));
-  await assert.rejects(meridio.open(brief, boxKeys()), code("ended"));
-  console.log("✔ a copied pass fails after the end date");
-
-  const regret = meridio.newPass().sent;
-  await send(regret, { files: files.slice(0, 1), endsAt: now() + 3600, opens: 5 });
-  const gone = await meridio.look(regret.secret);
-  await timed("cancel", meridio.cancel(regret));
-  await assert.rejects(meridio.open(gone), code("not-found"));
-  console.log("✔ a cancelled pass can't be opened");
-
-  const seller = await timed("make a passkey account", passkeyAccount());
-  const buyer = await passkeyAccount();
-  const thief = await passkeyAccount();
-  const price = 25n * XLM;
-  const forSale = meridio.newPass().sent;
-  const sale = { price, seller: seller.account.address };
-  await send(forSale, { files: files.slice(0, 1), endsAt: now() + 3600, opens: 1, sale });
-  const offer = await meridio.look(forSale.secret);
-  assert.equal(offer.price, price);
-  const buyerDevice = boxKeys();
-  await assert.rejects(meridio.open(offer, buyerDevice), code("needs-payment"));
-  await assert.rejects(meridio.open(offer, buyerDevice, buyer.payer), code("too-little"));
-  const before = await meridio.topUp(buyer.account.address);
-  const forged = { address: buyer.payer.address, sign: thief.payer.sign };
-  await assert.rejects(meridio.open(offer, buyerDevice, forged), MeridioError);
-  console.log("✔ a paid file stays shut without money, and with someone else's passkey");
-  const bought = await timed("pay and open", meridio.open(offer, buyerDevice, buyer.payer));
-  console.log(`  https://stellar.expert/explorer/testnet/tx/${bought.tx}`);
-  assert.deepEqual(new Uint8Array(await bought.files[0]!.arrayBuffer()), photo);
-  assert.equal(await meridio.balance(seller.account.address), price);
-  assert.equal(await meridio.balance(buyer.account.address), before - price);
-  await meridio.open(offer, buyerDevice);
-  await assert.rejects(meridio.open(offer, boxKeys(), buyer.payer), code("used"));
-  console.log("✔ the seller has the money, the buyer can open it again, and nobody else can buy it");
-
-  const fresh = Keypair.random().publicKey();
-  const left = await timed("send money out to a brand new address", meridio.sendMoney(seller.payer, fresh, 20n * XLM));
-  assert.equal(left, 5n * XLM);
-
-  const wallet = Keypair.random();
-  const walletPayer: Payer = {
-    address: wallet.publicKey(),
-    sign: async (payload) => walletSignature(wallet.publicKey(), wallet.sign(payload as never)),
-  };
-  assert.equal(await meridio.balance(wallet.publicKey()), 0n, "a wallet nobody has paid into yet");
-  await meridio.topUp(wallet.publicKey());
-  const second = meridio.newPass().sent;
-  await send(second, { files: files.slice(0, 1), endsAt: now() + 3600, opens: 1, sale });
-  await timed("pay from an ordinary Stellar wallet", meridio.open(await meridio.look(second.secret), boxKeys(), walletPayer));
-  assert.equal(await meridio.balance(seller.account.address), 5n * XLM + price);
-
-  const laptop = boxKeys();
-  const waiting = meridio.received(laptop);
-  await meridio.handTo(laptop.public, pass.secret);
-  const [first] = await waiting;
-  assert.equal(first?.secret, sent.secret);
-  console.log("✔ a phone hands a pass to a laptop");
-
-  await meridio.handTo(laptop.public, random(32));
-  await meridio.handTo(laptop.public, random(5));
-  const later = await meridio.received(laptop, first.at);
-  assert.deepEqual(later.map((note) => note.secret?.length), [43, undefined]);
-  assert.equal((await meridio.received(laptop)).length, 3, "reading doesn't delete anything");
-  console.log("✔ files sent while the laptop was off are waiting, and junk is ignored");
-
-  await timed("the whole deal", wholeDeal());
-} finally {
-  server.close();
-  rmSync(dir, { recursive: true, force: true });
-}
+await step("The history matches what Stellar vouches for", async () => {
+  const { entries, genuine } = await rahul.activity(work.id);
+  assert(genuine);
+  console.log(`  ${entries.length} entries: ${entries.map((entry) => entry.action.tag).reverse().join(", ")}`);
+});
+console.log("Everything worked.");

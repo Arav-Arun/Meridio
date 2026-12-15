@@ -1,7 +1,9 @@
-**/node_modules
-**/dist
-**/target
-**/.data
-**/.env
-**/.env.*
-.git
+# Send only the API, its workspace dependency and the pnpm manifests to the builder.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/api/package.json
+!apps/api/src/**/*.ts
+!packages/core/package.json
+!packages/core/src/**/*.ts

@@ -1,0 +1,10 @@
+{
+  "name": "Meridio",
+  "short_name": "Meridio",
+  "description": "The private drive you can just talk to.",
+  "start_url": "/drive",
+  "display": "standalone",
+  "background_color": "#f7f6fb",
+  "theme_color": "#f7f6fb",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }, { "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }]
+}

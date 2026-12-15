@@ -1,0 +1,31 @@
+// Made by contracts/scripts/publish.ts. Don't edit.
+/* eslint-disable */
+export const Errors = {
+    1: {message:"BadName"},
+  2: {message:"NameTaken"},
+  3: {message:"AlreadyNamed"},
+  4: {message:"NotFound"}
+}
+
+export interface Profile {
+  account: string;
+  keys: Uint8Array;
+  name: string;
+}
+
+export interface Methods {
+  find: { args: {name: string}; result: Profile | null };
+  claim: { args: {account: string, name: string, keys: Uint8Array}; result: void };
+  renew: { args: {account: string}; result: void };
+  profile: { args: {account: string}; result: Profile | null };
+  set_keys: { args: {account: string, keys: Uint8Array}; result: void };
+}
+
+export const spec = [ "AAAABAAAAAAAAAAAAAAABUVycm9yAAAAAAAABAAAADpOYW1lcyB1c2UgMyB0byAyNCBzbWFsbCBsZXR0ZXJzLCBkaWdpdHMgYW5kIHNpbmdsZSBkYXNoZXMuAAAAAAAHQmFkTmFtZQAAAAABAAAAAAAAAAlOYW1lVGFrZW4AAAAAAAACAAAAAAAAAAxBbHJlYWR5TmFtZWQAAAADAAAAAAAAAAhOb3RGb3VuZAAAAAQ=",
+        "AAAAAQAAAAAAAAAAAAAAB1Byb2ZpbGUAAAAAAwAAAAAAAAAHYWNjb3VudAAAAAATAAAAAAAAAARrZXlzAAAD7gAAACAAAAAAAAAABG5hbWUAAAAQ",
+        "AAAABQAAAAAAAAAAAAAAB0NsYWltZWQAAAAAAQAAAAdjbGFpbWVkAAAAAAMAAAAAAAAAB2FjY291bnQAAAAAEwAAAAEAAAAAAAAABGtleXMAAAPuAAAAIAAAAAAAAAAAAAAABG5hbWUAAAAQAAAAAAAAAAI=",
+        "AAAAAAAAAAAAAAAEZmluZAAAAAEAAAAAAAAABG5hbWUAAAAQAAAAAQAAA+gAAAfQAAAAB1Byb2ZpbGUA",
+        "AAAAAAAAAAAAAAAFY2xhaW0AAAAAAAADAAAAAAAAAAdhY2NvdW50AAAAABMAAAAAAAAABG5hbWUAAAAQAAAAAAAAAARrZXlzAAAD7gAAACAAAAABAAAD6QAAAAIAAAfQAAAABUVycm9yAAAA",
+        "AAAAAAAAACtBbnlvbmUgY2FuIGtlZXAgYSBuYW1lIGZyb20gYmVpbmcgYXJjaGl2ZWQuAAAAAAVyZW5ldwAAAAAAAAEAAAAAAAAAB2FjY291bnQAAAAAEwAAAAEAAAPpAAAAAgAAB9AAAAAFRXJyb3IAAAA=",
+        "AAAAAAAAAAAAAAAHcHJvZmlsZQAAAAABAAAAAAAAAAdhY2NvdW50AAAAABMAAAABAAAD6AAAB9AAAAAHUHJvZmlsZQA=",
+        "AAAAAAAAAF9SZXBsYWNlcyB0aGUgcHVibGljIGtleXMuIE9ubHkgYW4gYWNjb3VudCdzIG93bmVyIGNhbiBkbyB0aGlzLCBuZXZlciBhIGRldmljZSBvciBhc3Npc3RhbnQga2V5LgAAAAAIc2V0X2tleXMAAAACAAAAAAAAAAdhY2NvdW50AAAAABMAAAAAAAAABGtleXMAAAPuAAAAIAAAAAEAAAPpAAAAAgAAB9AAAAAFRXJyb3IAAAA=" ];

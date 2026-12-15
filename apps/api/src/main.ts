@@ -1,51 +1,39 @@
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
+import { Chain } from "@meridio/core";
 import { Accounts } from "./accounts.ts";
-import { cleanUp, createApp } from "./app.ts";
-import { DiskBlobs } from "./blobs.ts";
+import { createApp } from "./app.ts";
 import { config } from "./config.ts";
-import { DealKeeper } from "./deals.ts";
-import { DealStore } from "./dealStore.ts";
+import { Faucet } from "./faucet.ts";
+import { Indexer } from "./indexer.ts";
+import { Keeper } from "./keeper.ts";
 import { Limits } from "./limits.ts";
-import { Sales } from "./sales.ts";
-import { Signals } from "./signals.ts";
-import { Stellar } from "./stellar.ts";
-import { openDatabase, Store } from "./store.ts";
+import { Relayer } from "./relayer.ts";
+import { startStorage } from "./storage.ts";
+import { IndexStore } from "./store.ts";
 
-const stellar = new Stellar(config.rpcUrl, config.network, config.relayerSecrets);
-const database = openDatabase(config.dataDir);
-const store = new Store(database, config.keeperKey);
-const dealStore = new DealStore(database, config.keeperKey);
-const accounts = new Accounts(stellar, config.network, config.deployerSecret);
-const signals = new Signals();
-const sales = new Sales(stellar, store);
-const deals = new DealKeeper({ stellar, accounts, dealStore, signals, network: config.network });
-
-const services = {
-  network: config.network,
-  stellar,
-  store,
-  sales,
-  deals,
-  dealStore,
-  accounts,
-  blobs: new DiskBlobs(config.dataDir),
-  limits: new Limits(),
-  signals,
-};
+const { network } = config;
+const chain = new Chain(network);
+const blocks = await startStorage(config.dataDir, config.ipfsNetwork);
+const relayer = new Relayer(network, config.payerSecrets);
+const store = new IndexStore(config.dataDir, network.drive);
+const indexer = new Indexer(network, store);
+const limits = new Limits();
 
 const app = createApp({
-  ...services,
-  webOrigin: config.webOrigin,
+  network,
+  accounts: new Accounts(chain, relayer, config.deployerSecret),
+  faucet: new Faucet(chain, relayer, config.deployerSecret),
+  relayer,
+  keeper: new Keeper(chain, blocks, config.keeperKey),
+  blocks,
+  store,
+  indexer,
+  limits,
+  webOrigins: config.webOrigins,
   visitor: (c) => (config.ipHeader && c.req.header(config.ipHeader)) || getConnInfo(c).remote.address || "unknown",
 });
 
-const tidy = () => cleanUp(services).catch((error: unknown) => console.error("Clean-up failed", error));
-void tidy();
-setInterval(tidy, 10 * 60 * 1000).unref();
-setInterval(() => {
-  void sales.sweep();
-  void deals.sweep();
-}, 60 * 1000).unref();
-
+indexer.start();
+setInterval(() => limits.sweep(), 10 * 60 * 1000).unref();
 serve({ fetch: app.fetch, port: config.port }, ({ port }) => console.log(`Meridio API on http://localhost:${port}`));

@@ -1,0 +1,419 @@
+// Turns an intent into something a person can check and agree to. Nothing here changes the drive: a plan that would
+// change something carries a `run`, and the screen calls it only after the person agreed. `run` then works with a key
+// that Stellar limits to exactly the folders and actions on the plan.
+
+import { type Branch, type Drive, type FileEntry, type Folder, formatAmount, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
+import { labelFor } from "./group.ts";
+import { EVERYTHING, type Intent, THIS } from "./intent.ts";
+import type { Entry, Hit, Library } from "./library.ts";
+
+export interface World {
+  drive: Drive;
+  library: Library;
+  branches: Branch[];
+  /** The folder on screen. */
+  here: string;
+  /** Asks the passkey or wallet, for what only the owner can approve. */
+  owner(): Promise<OwnerSigner>;
+}
+
+/** One line of a plan. The person can leave it out, or pick another. */
+interface Option {
+  id: string;
+  label: string;
+  detail: string;
+}
+
+export interface Confirm {
+  kind: "confirm";
+  title: string;
+  options: Option[];
+  /** "one" when the plan needs a single target, and the others are guesses in case the first is wrong. */
+  pick: "one" | "many";
+  chosen: string[];
+  notes: string[];
+  button: string;
+  danger: boolean;
+  /** What the assistant's key may do, or nothing when the person's own passkey or wallet signs. */
+  limits: string | null;
+  run(chosen: string[]): Promise<Done>;
+}
+
+export interface Done {
+  text: string;
+  /** A sharing link's secret part. */
+  link?: string;
+  /** A folder that's now for sale. */
+  sale?: string;
+  /** A folder to go to. */
+  open?: string;
+}
+
+export type Plan =
+  | { kind: "found"; hits: Hit[] }
+  | { kind: "access"; things: SharedThing[] }
+  | { kind: "check"; file: FileEntry }
+  /** Something is missing or unclear. `answer` makes the request again with what the person chose. */
+  | { kind: "ask"; question: string; choices: string[]; answer(choice: string): Intent }
+  | { kind: "nothing"; text: string }
+  | Confirm;
+
+interface Target {
+  id: string;
+  name: string;
+  path: string[];
+  place: Place;
+  folder: Folder;
+  file?: FileEntry;
+}
+
+const MAX_GUESSES = 4;
+const nothing = (text: string): Plan => ({ kind: "nothing", text });
+
+export async function prepare(intent: Intent, world: World): Promise<Plan> {
+  switch (intent.do) {
+    case "find":
+      return { kind: "found", hits: (await world.library.search(intent.what)).slice(0, 8) };
+    case "access":
+      return access(intent.what, world);
+    case "check": {
+      const target = (await targets(intent.what, world, isFile))[0];
+      return target?.file ? { kind: "check", file: target.file } : nothing("I couldn’t tell which file you mean. Try part of its name.");
+    }
+    case "create":
+      return create(intent.name, world);
+    case "share":
+      return share(intent, world);
+    case "link":
+      return link(intent, world);
+    case "revoke":
+      return revoke(intent, world);
+    case "organize":
+      return organize(intent, world);
+    case "sell":
+      return sell(intent, world);
+    case "delete":
+      return remove(intent.what, world);
+    case "give":
+      return give(intent, world);
+  }
+}
+
+// Answers
+
+async function access(what: string, world: World): Promise<Plan> {
+  const things = await sharedMatching(what, world);
+  return things.length > 0 ? { kind: "access", things } : nothing(what === EVERYTHING ? "Only you. Nothing in your drive is shared." : "Nobody else can open that.");
+}
+
+// Plans
+
+async function share(intent: Extract<Intent, { do: "share" }>, world: World): Promise<Plan> {
+  const { drive } = world;
+  const found = await targets(intent.what, world, isManaged);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(intent.what)} among the things you can share.`);
+  if (intent.people.length === 0) return { kind: "ask", question: "Who should I share it with?", choices: [], answer: (name) => ({ ...intent, people: [name] }) };
+
+  const known = await contacts(world);
+  const to: (Person | Folder)[] = [];
+  for (const name of intent.people) {
+    const match = await recipient(name, known, world);
+    if ("choices" in match) return { kind: "ask", ...match, answer: (choice) => ({ ...intent, people: intent.people.map((other) => (other === name ? choice : other)) }) };
+    to.push(match.who);
+  }
+  const strangers = to.filter((who) => !isTeam(who) && !known.some((person) => person.account === who.account));
+  const everyone = list(to.map(nameOf));
+  return {
+    kind: "confirm",
+    title: `Share with ${everyone}`,
+    ...guesses(found),
+    notes: [
+      `${to.length === 1 && !isTeam(to[0]!) ? "They" : "Everyone"} can ${{ viewer: "open it", editor: "open it and add files", manager: "open it, add files and share it" }[intent.role]}, ${endingOf(intent.until)}.`,
+      ...strangers.map((who) => `You haven’t shared with ${nameOf(who)} before. Check that this is the right person.`),
+    ],
+    button: "Share",
+    danger: false,
+    limits: `share this one thing${to.length > 1 ? ` with these ${to.length}` : ""}`,
+    async run([chosen]) {
+      const target = pick(found, chosen);
+      const id = await drive.shareable(target.place);
+      const terms = { role: intent.role, until: intent.until };
+      await drive.withAssistant({ actions: ["share", "share_team"], folders: [id], uses: to.length }, async (assistant) => {
+        for (const who of to) await (isTeam(who) ? assistant.shareWithTeam({ folder: id }, who.id, terms) : assistant.share({ folder: id }, who, terms));
+      });
+      return { text: `${everyone} can open ${target.name} now.` };
+    },
+  };
+}
+
+async function link({ what, until }: Extract<Intent, { do: "link" }>, world: World): Promise<Plan> {
+  const found = await targets(what, world, isManaged);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you can share.`);
+  return {
+    kind: "confirm",
+    title: "Make a link",
+    ...guesses(found),
+    notes: [`Anyone who gets the link can open it, ${endingOf(until)}.`],
+    button: "Make link",
+    danger: false,
+    limits: "share this one thing",
+    async run([chosen]) {
+      const target = pick(found, chosen);
+      const id = await world.drive.shareable(target.place);
+      const made = await world.drive.withAssistant({ actions: ["share"], folders: [id], uses: 1 }, (assistant) => assistant.shareByLink({ folder: id }, { role: "viewer", until }));
+      return { text: `Here is the link to ${target.name}.`, link: made };
+    },
+  };
+}
+
+async function revoke({ what, people }: Extract<Intent, { do: "revoke" }>, world: World): Promise<Plan> {
+  const things = (await sharedMatching(what, world)).filter(({ access: { members } }) => membersCalled(members, people).length > 0);
+  if (things.length === 0) return nothing(people.length > 0 ? `${list(people)} can’t open that, so there’s nothing to remove.` : "Nobody else can open that, so there’s nothing to remove.");
+  const who = people.length > 0 ? list(people) : "everyone";
+  return {
+    kind: "confirm",
+    title: `Remove ${who}`,
+    options: things.map(({ id, name, access }) => ({ id, label: name, detail: `Open to ${list(membersCalled(access.members, people).map((member) => member.label))}` })),
+    pick: "many",
+    chosen: things.map(({ id }) => id),
+    notes: ["The keys change at once, so nothing can be opened or loaded again. Copies people already saved stay with them."],
+    button: "Remove access",
+    danger: true,
+    limits: "close what you leave ticked",
+    async run(chosen) {
+      const picked = things.filter(({ id }) => chosen.includes(id));
+      await world.drive.withAssistant({ actions: ["lock", "revoke"], folders: picked.map(({ id }) => id), uses: picked.length }, async (assistant) => {
+        for (const { id, access } of picked) await (people.length > 0 ? assistant.unshare(id, membersCalled(access.members, people)) : assistant.unshareEveryone(id));
+      });
+      return { text: `Done. ${list(picked.map(({ name }) => name))} ${picked.length === 1 ? "is" : "are"} closed to ${who}.` };
+    },
+  };
+}
+
+async function organize({ what, by }: Extract<Intent, { do: "organize" }>, world: World): Promise<Plan> {
+  const source = await sourceFolder(what, world);
+  const groups = new Map<string, Entry[]>();
+  for (const entry of world.library.entries.filter((candidate) => candidate.file && candidate.folder.id === source.id)) {
+    const label = labelFor(entry, by);
+    if (label) groups.set(label, [...(groups.get(label) ?? []), entry]);
+  }
+  if (groups.size === 0) return nothing(`None of the files in ${source.name} say which ${by} they belong to.`);
+  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  return {
+    kind: "confirm",
+    title: `Sort ${source.name} by ${by}`,
+    options: sorted.map(([label, entries]) => ({ id: label, label, detail: list(entries.map(({ name }) => name)) })),
+    pick: "many",
+    chosen: sorted.map(([label]) => label),
+    notes: [`Files that don’t mention a ${by} stay where they are. Nothing is deleted.`],
+    button: "Sort files",
+    danger: false,
+    limits: "move files between these folders",
+    async run(chosen) {
+      const wanted = sorted.filter(([label]) => chosen.includes(label)).map(([name, entries]) => ({ name, files: entries.map(({ file }) => file!.id) }));
+      const plan = await world.drive.planGroups(source.id, wanted);
+      await world.drive.withAssistant({ actions: ["create", "commit"], folders: [source.id, ...plan.map(({ into }) => into.id)], uses: plan.length + 1 }, (assistant) => assistant.organize(source.id, plan));
+      return { text: `${source.name} is sorted into ${list(wanted.map(({ name }) => name))}.`, open: source.id };
+    },
+  };
+}
+
+async function sell({ what, price, token }: Extract<Intent, { do: "sell" }>, world: World): Promise<Plan> {
+  const { drive } = world;
+  const found = await targets(what, world, isOwned);
+  const amount = parseAmount(price);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you own.`);
+  if (!amount) return nothing("That price doesn’t work. Try a number such as 2 or 0.5.");
+  return {
+    kind: "confirm",
+    title: `Sell for ${formatAmount(amount)} ${token}`,
+    ...guesses(found),
+    notes: ["Its name becomes public. Buyers can open it forever, and the money goes straight to you.", "So that buyers get in without waiting for you, Meridio’s key service will hold the whole key to it."],
+    button: "Put up for sale",
+    danger: false,
+    limits: "put this one thing up for sale",
+    async run([chosen]) {
+      const target = pick(found, chosen);
+      const id = await drive.shareable(target.place);
+      const files = target.file ? [target.file] : (world.branches.find(({ folder }) => folder.id === id)?.files ?? []);
+      const listing = { title: target.name, about: "", files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0) };
+      const sale = { price: amount, token: token === "XLM" ? drive.network.xlm : drive.network.usdc, days: 0, payees: [{ to: drive.me!.account, percent: 100 }], listing };
+      await drive.withAssistant({ actions: ["sell", "commit"], folders: [id], uses: 2 }, (assistant) => assistant.sell({ folder: id }, sale));
+      return { text: `${target.name} is for sale.`, sale: id };
+    },
+  };
+}
+
+async function remove(what: string, world: World): Promise<Plan> {
+  const found = await targets(what, world, (target) => (target.file ? target.folder.role !== "viewer" : isOwned(target)));
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)}.`);
+  return {
+    kind: "confirm",
+    title: "Delete",
+    ...guesses(found),
+    notes: ["It disappears for everyone, and anyone you shared it with loses access."],
+    button: "Delete",
+    danger: true,
+    limits: "delete this one thing",
+    async run([chosen]) {
+      const { file, folder, name } = pick(found, chosen);
+      const inside = file ? [folder.id, ...(file.alone ? [file.alone] : [])] : [folder.id, folder.parent!];
+      await world.drive.withAssistant({ actions: ["lock", "commit"], folders: inside, uses: 2 }, (assistant) => (file ? assistant.deleteFiles(folder.id, [file.id]) : assistant.deleteFolder(folder)));
+      return { text: `${name} is gone.`, open: file ? folder.id : folder.parent! };
+    },
+  };
+}
+
+async function give(intent: Extract<Intent, { do: "give" }>, world: World): Promise<Plan> {
+  const found = await targets(intent.what, world, (target) => !target.file && isOwned(target));
+  if (found.length === 0) return nothing("I couldn’t find that among the folders you own. Only whole folders can change owner.");
+  const known = await contacts(world);
+  const match = await recipient(intent.person, known, world);
+  if ("choices" in match) return { kind: "ask", ...match, answer: (person) => ({ ...intent, person }) };
+  const { who } = match;
+  if (isTeam(who)) return nothing("A team can’t own a folder. Choose one person.");
+  return {
+    kind: "confirm",
+    title: `Give to ${nameOf(who)}`,
+    ...guesses(found),
+    notes: ["They become the owner once they accept, and you lose access then. Only they could give it back.", "The assistant can’t do this by itself. Your passkey or wallet will ask you."],
+    button: "Offer it",
+    danger: true,
+    limits: null,
+    async run([chosen]) {
+      const target = pick(found, chosen);
+      await world.drive.offerOwnership(await world.owner(), target.folder.id, who);
+      return { text: `${nameOf(who)} can accept ${target.name} under Shared with me.` };
+    },
+  };
+}
+
+function create(name: string, { drive, branches, here }: World): Plan {
+  const parent = (branches.find(({ folder }) => folder.id === here && folder.role !== "viewer") ?? branches[0]!).folder;
+  return {
+    kind: "confirm",
+    title: "New folder",
+    options: [{ id: parent.id, label: name, detail: `In ${parent.name}` }],
+    pick: "one",
+    chosen: [parent.id],
+    notes: [],
+    button: "Create",
+    danger: false,
+    limits: null,
+    async run() {
+      const made = await drive.createFolder(parent.id, name);
+      return { text: `${name} is ready.`, open: made.id };
+    },
+  };
+}
+
+// Finding the right thing
+
+const isFile = (target: Target) => target.file !== undefined;
+const isOwned = ({ folder }: Target) => folder.role === "owner";
+const isManaged = ({ folder }: Target) => folder.role === "owner" || folder.role === "manager";
+
+function toTarget({ folder, file, name, path }: Pick<Entry, "folder" | "file" | "name" | "path">): Target {
+  const place = { folder: folder.id, ...(file && { file: file.id }) };
+  return { id: file ? `${folder.id}/${file.id}` : folder.id, name, path, place, folder, ...(file && { file }) };
+}
+
+/** What the words could mean, best first. Asking for a folder or a file by that word rules the other out. */
+async function targets(what: string, { library, branches, here, drive }: World, allowed: (target: Target) => boolean): Promise<Target[]> {
+  if (what === THIS) {
+    const branch = branches.find(({ folder }) => folder.id === here);
+    const [only] = branch?.files ?? [];
+    const options = branch ? [...(here === drive.home ? [] : [toTarget({ ...branch, name: branch.folder.name })]), ...(only && branch.files.length === 1 ? [toTarget({ ...branch, file: only, name: only.name })] : [])] : [];
+    return options.filter(allowed);
+  }
+  return (await bestMatches(what, library, library.entries.filter((entry) => allowed(toTarget(entry))))).slice(0, MAX_GUESSES).map(toTarget);
+}
+
+/** What the words most likely mean. "My taxes folder" only means folders, and anything far behind the best is left out. */
+async function bestMatches(what: string, library: Pick<Library, "search">, entries: Entry[]): Promise<Entry[]> {
+  const wantsFolder = /\bfolder$/.test(what);
+  const wantsFile = /\b(?:file|document|doc|pdf|letter|photo|picture|image|paper|sheet)$/.test(what);
+  const hits = await library.search(what, entries.filter((entry) => (wantsFolder ? !entry.file : !wantsFile || entry.file)));
+  const best = hits[0]?.score ?? 0;
+  return hits.filter(({ score }) => score > best / 2).map(({ entry }) => entry);
+}
+
+/** The folder whose files should be sorted: one that matches the words, or else the one on screen. */
+async function sourceFolder(what: string, { library, branches, here }: World): Promise<Folder> {
+  const named = what === THIS || what === EVERYTHING ? [] : await library.search(what, library.entries.filter(({ file, folder }) => !file && folder.role !== "viewer"));
+  return named[0]?.entry.folder ?? (branches.find(({ folder }) => folder.id === here) ?? branches[0]!).folder;
+}
+
+/** Shared things that match the words, or sit inside a folder that does. */
+async function sharedMatching(what: string, { drive, library, branches, here }: World): Promise<SharedThing[]> {
+  const things = await drive.sharedThings(branches);
+  if (what === EVERYTHING) return things;
+  const isShared = new Set(things.map(({ id }) => id));
+  const idOf = ({ file, folder }: Entry) => (file ? file.alone : folder.id);
+  const entries = library.entries.filter(({ folder }) => folder.role === "owner");
+  const hits = what === THIS ? entries.filter((entry) => entry.folder.id === here) : await bestMatches(what, library, entries);
+  const folders = hits.filter((entry) => !entry.file).map(({ folder, path }) => [...path, folder.name].join("/"));
+  const inside = entries.filter(({ path }) => folders.some((folder) => `${path.join("/")}/`.startsWith(`${folder}/`)));
+  const wanted = new Set([...hits, ...inside].flatMap((entry) => idOf(entry) ?? []).filter((id) => isShared.has(id)));
+  return things.filter(({ id }) => wanted.has(id));
+}
+
+// Finding the right person
+
+const isTeam = (who: Person | Folder): who is Folder => "kind" in who;
+const nameOf = (who: Person | Folder): string => who.name ?? "somebody without a name";
+
+/** People this person already shares with, in either direction, and everyone in their teams. */
+async function contacts({ drive, branches }: World): Promise<Person[]> {
+  const teams = branches.filter(({ folder }) => folder.kind === "team" && folder.role === "owner");
+  const [things, received, inTeams] = await Promise.all([drive.sharedThings(branches), drive.received(), Promise.all(teams.map(({ folder }) => drive.accessList(folder.id)))]);
+  const members = [...things.map(({ access }) => access), ...inTeams].flatMap((access) => access.members.filter(({ kind }) => kind === "person" || kind === "buyer").map(({ id, label }) => ({ account: id, name: label })));
+  return [...new Map([...members, ...received.map(({ from }) => from)].map((person) => [person.account, person])).values()];
+}
+
+type Recipient = { who: Person | Folder } | { question: string; choices: string[] };
+
+async function recipient(said: string, known: Person[], { drive, branches }: World): Promise<Recipient> {
+  const teams = branches.filter(({ folder }) => folder.kind === "team" && folder.role === "owner").map(({ folder }) => folder);
+  if (/\bteam$/.test(said)) {
+    const words = said.replace(/^the /, "").replace(/\s*team$/, "");
+    const matching = teams.filter(({ name }) => name.toLowerCase().includes(words));
+    if (matching.length === 1) return { who: matching[0]! };
+    if (teams.length === 0) return { question: "You don’t have a team yet. Who should get it?", choices: [] };
+    return { question: "Which team?", choices: teams.map(({ name }) => `${name.replace(/ team$/i, "")} team`) };
+  }
+  const name = said.replace(/^the /, "").replace(/\s+/g, "-");
+  // Somebody already known comes first: a stranger may have taken the plain name.
+  const friends = known.filter((person) => person.name === name || person.name?.startsWith(`${name}-`));
+  if (friends.length === 1) return { who: friends[0]! };
+  if (friends.length > 1) return { question: `Which ${said}?`, choices: friends.map(nameOf) };
+  const team = teams.find((folder) => folder.name.toLowerCase() === said.replace(/^the /, ""));
+  if (team) return { who: team };
+  const person = await drive.findPerson(name).catch(() => undefined);
+  if (person) return { who: person };
+  return { question: `Nobody on Meridio is called ${said}. What’s their Meridio name?`, choices: known.slice(0, MAX_GUESSES).map(nameOf) };
+}
+
+function membersCalled(members: Member[], people: string[]): Member[] {
+  // What somebody paid for stays theirs.
+  const current = members.filter(({ state, kind }) => state !== "ended" && kind !== "buyer");
+  if (people.length === 0) return current;
+  const wanted = people.map((name) => name.replace(/^the /, "").replace(/\s*team$/, "").replace(/\s+/g, "-").toLowerCase());
+  return current.filter(({ label }) => wanted.some((name) => label.toLowerCase().replace(/\s+/g, "-").startsWith(name)));
+}
+
+// Words
+
+function guesses(found: Target[]): Pick<Confirm, "options" | "pick" | "chosen"> {
+  const options = found.map(({ id, name, path, file }) => ({ id, label: name, detail: `${file ? "File" : "Folder"} in ${path.join(", ") || "My drive"}` }));
+  return { options, pick: "one", chosen: [options[0]!.id] };
+}
+
+const pick = (found: Target[], chosen: string | undefined): Target => found.find(({ id }) => id === chosen) ?? found[0]!;
+const describe = (what: string): string => (what === THIS ? "what’s on screen" : `“${what}”`);
+const endingOf = (until: number | null): string => (until === null ? "with no end date" : `until ${new Date(until * 1000).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`);
+
+function list(names: string[]): string {
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return new Intl.ListFormat("en").format(shown);
+}

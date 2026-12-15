@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["account", "deal", "pass"]
+members = ["account", "directory", "drive"]
 
 [workspace.dependencies]
 soroban-sdk = "30.0.0"

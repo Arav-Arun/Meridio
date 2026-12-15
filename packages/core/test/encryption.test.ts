@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Blocks, boxKeys, type Bytes, Drive, lockFor, random, same, sha256, testnet, toHex, unlock, utf8 } from "../src/index.ts";
+import { loadContent, paddedSize, PIECE, storeContent } from "../src/content.ts";
+import { type Contents, joinHalves, openAsOwner, readContents, readEnvelope, writeDocument } from "../src/document.ts";
+
+function memory(): Blocks & { kept: Map<string, Bytes> } {
+  const kept = new Map<string, Bytes>();
+  return {
+    kept,
+    async put(block) {
+      const hash = await sha256(block);
+      kept.set(toHex(hash), block);
+      return hash;
+    },
+    async get(hash) {
+      const block = kept.get(toHex(hash));
+      if (!block) throw new Error("No such block");
+      return block;
+    },
+  };
+}
+
+test("moving into the same folder or moving an empty selection makes no changes", async () => {
+  const drive = Drive.connect({
+    network: testnet,
+    apiUrl: "https://example.invalid",
+    store: { get: async () => null, set: async () => {}, delete: async () => {} },
+  });
+  drive.onReceipt(() => assert.fail("A no-op move should never start a transaction"));
+  await drive.move("work", "work", ["notes"]);
+  await drive.move("work", "other", []);
+});
+
+test("a box opens only for the person it was locked for", async () => {
+  const [rahul, stranger] = [boxKeys(random(32)), boxKeys(random(32))];
+  const box = await lockFor(rahul.public, utf8("half a key"));
+  assert.deepEqual(await unlock(rahul, box), utf8("half a key"));
+  await assert.rejects(unlock(stranger, box));
+  // X25519 key, ML-KEM text and the sealed part: changing any of them breaks it.
+  for (const at of [0, 500, box.length - 1]) {
+    const changed = box.slice();
+    changed[at]! ^= 1;
+    await assert.rejects(unlock(rahul, changed));
+  }
+});
+
+test("the same secret always gives the same keys", () => {
+  const secret = random(32);
+  assert.deepEqual(boxKeys(secret).public, boxKeys(secret).public);
+});
+
+test("a file comes back exactly as it was", async () => {
+  for (const size of [0, 1, PIECE, 2 * PIECE + 12_345]) {
+    const blocks = memory();
+    const bytes = new Uint8Array(size).map((_, i) => i * 7);
+    const stored = await storeContent(blocks, new Blob([bytes]));
+    const back = await loadContent(blocks, stored, "image/png");
+    assert.equal(back.type, "image/png");
+    assert(same(new Uint8Array(await back.arrayBuffer()), bytes));
+  }
+});
+
+test("pieces of a file can't be swapped, dropped or cut off", async () => {
+  const blocks = memory();
+  const stored = await storeContent(blocks, new Blob([new Uint8Array(3 * PIECE)]));
+  const [first, second, ...rest] = stored.blocks as [string, string, ...string[]];
+  await assert.rejects(loadContent(blocks, { ...stored, blocks: [second, first, ...rest] }, ""));
+  await assert.rejects(loadContent(blocks, { ...stored, blocks: [first, second] }, ""));
+});
+
+test("storage learns neither the text nor the exact size", async () => {
+  const blocks = memory();
+  await storeContent(blocks, new Blob(["Dear Ana, we are happy to offer you"]));
+  const [block] = [...blocks.kept.values()];
+  assert.equal(new TextDecoder().decode(block).includes("Ana"), false);
+  assert.equal(block!.length, 64 * 1024 + 16);
+  for (const size of [70_000, 1_000_000, 123_456_789]) {
+    assert(paddedSize(size) >= size && paddedSize(size) <= size * 1.12);
+  }
+});
+
+const contents: Contents = { name: "Taxes", kind: "folder", files: [], folders: [{ id: "ab", kind: "folder", name: "2026", half: "x" }] };
+
+test("a folder's document opens with both halves, or with the owner's own key", async () => {
+  const blocks = memory();
+  const [halfA, halfB, owner] = [random(32), random(32), boxKeys(random(32))];
+  const secret = joinHalves(halfA, halfB);
+  const hash = await writeDocument(blocks, { folder: "f1", version: 1, before: null, key: "k1", secret, owner: owner.public, contents });
+  const envelope = await readEnvelope(blocks, hash, "f1");
+  assert.deepEqual(await readContents(envelope, joinHalves(halfA, halfB)), contents);
+  assert.deepEqual(await readContents(envelope, await openAsOwner(owner, envelope)), contents);
+  for (const wrong of [joinHalves(halfA, random(32)), joinHalves(random(32), halfB), joinHalves(halfB, halfA)]) {
+    await assert.rejects(readContents(envelope, wrong));
+  }
+});
+
+test("a document can't stand in for another folder, and shows no names", async () => {
+  const blocks = memory();
+  const hash = await writeDocument(blocks, { folder: "f1", version: 1, before: null, key: "k1", secret: random(32), owner: boxKeys(random(32)).public, contents });
+  await assert.rejects(readEnvelope(blocks, hash, "f2"), /another folder/);
+  assert.equal(new TextDecoder().decode(await blocks.get(hash)).includes("Taxes"), false);
+});

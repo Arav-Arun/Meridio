@@ -7,7 +7,6 @@
     "dev": "node --env-file-if-exists=.env --watch src/main.ts",
     "start": "node --env-file-if-exists=.env src/main.ts",
     "setup": "node scripts/setup.ts",
-    "deploy": "node --env-file=.env scripts/deploy.ts",
     "test": "node --test test/*.test.ts",
     "live": "node --env-file=.env test/live.ts",
     "typecheck": "tsc -p ."
@@ -16,6 +15,10 @@
     "@hono/node-server": "^2.1.12",
     "@meridio/core": "workspace:*",
     "@stellar/stellar-sdk": "^17.5.0",
-    "hono": "^5.0.3"
+    "blockstore-fs": "^4.0.1",
+    "datastore-fs": "^12.0.1",
+    "helia": "^7.2.1",
+    "hono": "^5.0.3",
+    "multiformats": "^14.0.8"
   }
 }

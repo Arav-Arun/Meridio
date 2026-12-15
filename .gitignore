@@ -8,3 +8,6 @@ test_snapshots/
 !.env.example
 !.env.production
 .DS_Store
+.vercel/
+.claude/
+PLAN.md

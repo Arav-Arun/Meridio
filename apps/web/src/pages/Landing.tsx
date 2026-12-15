@@ -1,76 +1,300 @@
-import { useEffect } from "react";
+import { ArrowUp, ArrowUpRight, BadgeCheck, Clock3, FileText, FolderLock, Mic, Plus, ShieldCheck, UserRound } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Network, Stellar } from "../components/Stellar.tsx";
-import { dealsUrl } from "../lib/meridio.ts";
-import { useHash } from "../lib/useHash.ts";
+import { buttonClass, Chip, Wordmark } from "../components/ui.tsx";
+import { network, useApp } from "../lib/app.tsx";
+import { explorer } from "../lib/format.ts";
 
-const steps = [
-  { title: "Write the deal", text: "Say what you’ll make, the deposit and what each stage costs. Sign it with your fingerprint and send the link." },
-  { title: "They sign, the money moves", text: "Their signature pays your deposit and sets the rest aside, in one step. If either side doesn’t sign, nothing is paid." },
-  { title: "Deliver it locked", text: "They see the file names and your note. Nobody can open the files yet." },
-  { title: "They accept, it unlocks", text: "Your payment and their key arrive in the same transaction. Nobody has to go first." },
+import "./landing.css";
+
+const COMMANDS = [
+  "Share my project folder with the team until Friday",
+  "Revoke everyone’s access to my financial documents",
+  "Sell access to my research paper for 2 USDC",
+  "Has anyone changed my rental agreement?",
 ];
 
-const troubles = [
-  { when: "They go quiet after you deliver", then: "When the review time runs out, you’re paid and the files unlock." },
-  { when: "The work never arrives", then: "Once the deadline passes, whatever is still held goes back to the client." },
-  { when: "It isn’t right yet", then: "The client sends it back with a note. The files stay locked and the money stays held." },
-  { when: "You both want to stop", then: "Agree on how to divide what’s left. It happens when both of you sign." },
-];
+/** Marks from Simple Icons, used to identify the technologies in Meridio. */
+const TECHNOLOGIES = [
+  ["stellar", "Stellar", "Access rules", "A smart contract records who can open each folder, what they can do and when access ends."],
+  ["circle", "USDC by Circle", "Payments", "When a buyer pays, the same transaction splits the proceeds and grants access to the file."],
+  ["ipfs", "IPFS", "File storage", "Your browser encrypts each file in blocks. It checks each block against its IPFS address when you open it."],
+  ["webauthn", "Passkeys", "Sign-in", "Your device signs approvals with a passkey. Your fingerprint or face stays on your device."],
+] as const;
+
+const QUESTIONS = [
+  ["Do I need a wallet, or any crypto?", "A passkey is enough. You can also sign in with MetaMask or a Stellar wallet. Meridio covers network fees. To try buying a file, choose “Add test money” in Settings."],
+  ["How does my face open a Stellar account?", "Your device keeps a passkey, and your face unlocks it. That passkey owns a smart wallet on Stellar, so Stellar itself checks your approval. We never see your face or the key, and Apple or Google carries the passkey to your other devices."],
+  ["What if I lose my phone?", "Sign in with the same passkey on another device and everything is there. If you lose the passkey itself and every copy of it, nobody can open your files, and that includes us. Keep it in iCloud Keychain or Google Password Manager."],
+  ["Can you read my files?", "Your device encrypts file names and contents before uploading them. For files you sell or make available under a public rule, our key service holds the full key so it can grant access while you’re offline. Meridio warns you before you agree."],
+  ["Can the assistant do something I didn’t ask for?", "It shows you the plan first. Once you agree, it gets a key that works for that one job in those folders, for ten minutes. If it tried anything else, the contract on Stellar would refuse. Paying and giving folders away always need your own passkey."],
+  ["What happens when I remove someone?", "The key service stops issuing keys to them. They can keep any copies or keys they already saved, but they won’t get new versions."],
+  ["How is this different from an ordinary drive?", "Your device encrypts the files. Anyone can check the access rules on Stellar, including account addresses, roles and expiry dates. File names and contents stay off the public ledger."],
+] as const;
 
 export function Landing() {
-  const section = useHash();
-  // The page draws after the browser looks for the section, so find it again here.
-  useEffect(() => document.getElementById(section)?.scrollIntoView({ behavior: "smooth" }), [section]);
-
+  const { me } = useApp();
+  const start = me?.name ? { href: "/drive", label: "Open my drive" } : { href: "/start", label: "Get your drive" };
   return (
-    <main className="landing">
-      <section className="opening">
-        <h1>The contract that pays you</h1>
-        <p>Send a deal as a link. When your client signs, the deposit reaches you and the rest is set aside. Your files unlock the moment they’re paid for.</p>
-        <div className="actions">
-          <Link href="/new" className="button">Write a deal</Link>
-          <a href="#how" className="button quiet">See how it works</a>
+    <div id="top" className="bg-card">
+      <header className="absolute inset-x-0 top-0 z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
+        <Wordmark />
+        <nav aria-label="On this page" className="flex items-center gap-7 text-[15px] font-medium">
+          <a href="#stellar" className="max-sm:hidden hover:underline">Why Stellar</a>
+          <a href="#how" className="max-sm:hidden hover:underline">How it works</a>
+          <a href="#questions" className="max-sm:hidden hover:underline">Questions</a>
+          <Link href={start.href} className={buttonClass("secondary")}>{me?.name ? start.label : "Sign in"}</Link>
+        </nav>
+      </header>
+
+      <main>
+        <section className="flex min-h-[max(100svh,52rem)] flex-col items-center bg-[#b7aaee] bg-[url(/hero.webp)] bg-cover bg-bottom bg-no-repeat max-sm:bg-[length:auto_32rem] px-5 pt-[clamp(5.75rem,11.5vh,9rem)] text-center">
+          <h1 className="max-w-4xl text-[clamp(2.75rem,min(7vw,9vh),5.5rem)] font-bold leading-[0.98] tracking-[-0.055em] text-balance">The private drive you can just talk to</h1>
+          <p className="mt-6 max-w-xl text-lg text-ink/80 text-balance">Your device encrypts your files. Choose who can open them and for how long. Stellar keeps track of the rules.</p>
+          <div className="mt-8 flex w-full max-w-2xl items-center gap-3 rounded-[20px] bg-white p-2 shadow-[0_10px_40px_rgb(74_52_150/0.18)] max-sm:flex-col max-sm:items-stretch">
+            <TypedCommand />
+            <Link href={start.href} className={buttonClass("primary", "min-h-12 shrink-0 rounded-[13px] px-6 text-[15px]")}>{start.label}</Link>
+          </div>
+        </section>
+
+        <div className="landing-body">
+          <Feature label="Sharing" title="Choose a role." accent="Set an end date." picture={<SharingExample />}>
+            Give Rahul an hour to read a draft or a week to help edit it. Try changing his invitation here. You can end access early from your drive.
+          </Feature>
+          <Feature flip label="Assistant" title="Say what you need." accent="Check the plan." picture={<PlanPicture />}>
+            Tell Meridio which file to share and who should receive it. Review the file and recipient before you approve. You can also type your request.
+          </Feature>
+          <Feature label="Payments" title="Sell your notes." accent="Split the payment." picture={<SalePicture />}>
+            Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. Try a different price to see each person’s share.
+          </Feature>
+          <Feature flip label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
+            Got a rental agreement back by email? Compare it with the versions in your drive. Meridio checks the file on your device and tells you which version matches.
+          </Feature>
+          <Technology />
+          <section id="how" className="landing-row landing-info">
+            <Heading label="How it works" title="What happens" accent="to your file?" />
+            <ol className="grid gap-7">
+              <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser.</Happens>
+              <Happens number={2} title="The folder key splits in two">Your recipient gets one half, encrypted for them. The key service holds the other half.</Happens>
+              <Happens number={3} title="Stellar checks access">When someone opens a file, the key service checks their permission on Stellar before releasing its half.</Happens>
+              <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
+            </ol>
+          </section>
+          <Questions />
         </div>
-        <Network href={dealsUrl} />
-      </section>
-
-      <div className="story">
-        <section id="how">
-          <h2>How a deal runs</h2>
-          <ol className="steps">{steps.map(({ title, text }) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}</ol>
+        <section className="landing-close">
+          <h2>Ready to share your first folder?</h2>
+          <Link href={start.href} className={buttonClass("primary", "mt-7 min-h-13 gap-4 rounded-xl px-6 text-base")}>
+            {start.label} <ArrowUpRight size={19} aria-hidden />
+          </Link>
         </section>
-
-        <section className="split">
-          <div>
-            <h2>When things go wrong</h2>
-            <p>The rules are agreed before anyone starts, and Stellar carries them out. There’s no support ticket and no referee.</p>
+      </main>
+      <footer className="bg-ink text-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-5 py-7 sm:px-8">
+          <div className="flex items-center gap-4">
+            <a href="#top" className="flex" aria-label="Meridio home"><Wordmark /></a>
+            <span className="border-l border-white/25 pl-4 text-sm text-white/70">Stellar testnet</span>
           </div>
-          <dl>{troubles.map((t) => <div key={t.when}><dt>{t.when}</dt><dd>{t.then}</dd></div>)}</dl>
-        </section>
+          <nav aria-label="Footer" className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm font-medium text-white/80 sm:w-auto sm:gap-6">
+            <a href="#how" className="hover:text-white">How it works</a>
+            <a href="#questions" className="hover:text-white">FAQ</a>
+            <a href={explorer("contract", network.drive)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">Stellar Expert <ArrowUpRight size={15} aria-hidden /></a>
+            <a href="#top" className="inline-flex min-h-9 items-center gap-2 text-white"><span className="max-sm:sr-only">Back to top</span><ArrowUp size={17} aria-hidden /></a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}
 
-        <section className="split">
-          <div>
-            <h2>What other people can see</h2>
-            <p>Your words and files are locked on your device before they’re sent. The key travels in the part of the link that browsers never send to a server.</p>
-          </div>
-          <dl>
-            <div><dt>Anyone, on <Stellar /></dt><dd>Two account addresses, the amounts, the dates, and fingerprints that prove what was signed.</dd></div>
-            <div><dt>Meridio’s server</dt><dd>Locked files, and half of each file key. It gives that half up only in the transaction that pays you. It also sees your IP address.</dd></div>
-            <div><dt>Only people with the link</dt><dd>Names, terms, notes and file names. Share it the way you’d share the contract itself.</dd></div>
-          </dl>
-        </section>
+const TYPING = 38;
+const READING = 2600;
 
-        <section className="last">
-          <h2>Try it with play money</h2>
-          <p>Meridio runs on Stellar’s test network for now, so the money is free and has no value. All you need is a passkey.</p>
-          <div className="actions">
-            <Link href="/new" className="button">Write a deal</Link>
-            <Link href="/send" className="button quiet">Just send a file</Link>
-          </div>
-        </section>
-        <footer><a href={dealsUrl} target="_blank" rel="noreferrer">View the contract</a><span>The contracts haven’t been audited.</span></footer>
+/** Types out things people can say. The page works the same without it, so it stands still for people who want less motion. */
+function TypedCommand() {
+  const [at, setAt] = useState(0);
+  const [length, setLength] = useState(COMMANDS[0]!.length);
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const done = length === COMMANDS[at]!.length;
+    const timer = setTimeout(() => {
+      if (!done) return setLength(length + 1);
+      setAt((at + 1) % COMMANDS.length);
+      setLength(0);
+    }, done ? READING : TYPING);
+    return () => clearTimeout(timer);
+  }, [at, length]);
+  return (
+    <div aria-label={`For example: ${COMMANDS.join(". ")}`} role="img" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-3 text-left">
+      <Mic size={19} className="shrink-0 text-action" aria-hidden />
+      <span className="min-w-0 flex-1 truncate max-sm:text-sm">{COMMANDS[at]!.slice(0, length)}<span className="ml-px inline-block h-[1.1em] w-0.5 translate-y-[0.2em] bg-action" /></span>
+    </div>
+  );
+}
+
+interface HeadingProps {
+  label: string;
+  title: string;
+  accent: string;
+}
+
+function Heading({ label, title, accent }: HeadingProps) {
+  return (
+    <div>
+      <span className="landing-label">{label}</span>
+      <h2>{title}<br /><span>{accent}</span></h2>
+    </div>
+  );
+}
+
+function Feature({ children, picture, flip, ...heading }: HeadingProps & { children: ReactNode; picture: ReactNode; flip?: boolean }) {
+  return (
+    <section className={flip ? "landing-row landing-feature reverse" : "landing-row landing-feature"}>
+      <div>
+        <Heading {...heading} />
+        <p className="landing-copy">{children}</p>
       </div>
-    </main>
+      <div className="landing-example">{picture}</div>
+    </section>
+  );
+}
+
+function Options({ label, values, choice, select }: { label: string; values: string[]; choice: string; select: (value: string) => void }) {
+  return (
+    <div role="group" aria-label={label} className="landing-options">
+      {values.map((value) => (
+        <button key={value} type="button" aria-pressed={choice === value} onClick={() => select(value)}>{value}</button>
+      ))}
+    </div>
+  );
+}
+
+function SharingExample() {
+  const [role, setRole] = useState("Viewer");
+  const [duration, setDuration] = useState("1 week");
+  return (
+    <figure>
+      <figcaption className="example-line pt-0!">
+        <span className="inline-flex items-center gap-2 font-semibold"><FolderLock size={19} aria-hidden />Project drafts</span>
+        <span className="text-sm text-muted">Sample invitation</span>
+      </figcaption>
+      <div className="example-line">
+        <span className="inline-flex items-center gap-2"><UserRound size={17} aria-hidden />Rahul</span>
+        <Options label="Example role" values={["Viewer", "Editor"]} choice={role} select={setRole} />
+      </div>
+      <div className="example-line border-0!">
+        <span className="inline-flex items-center gap-2"><Clock3 size={17} aria-hidden />Access for</span>
+        <Options label="Example duration" values={["1 hour", "1 day", "1 week"]} choice={duration} select={setDuration} />
+      </div>
+      <p className="rounded-lg bg-action-soft px-4 py-3 text-[15px] text-action" aria-live="polite">
+        Rahul can {role === "Viewer" ? "read files" : "read and edit files"} for {duration}.
+      </p>
+    </figure>
+  );
+}
+
+function Technology() {
+  return (
+    <section id="stellar" className="landing-tech">
+      <div className="landing-row">
+        <Heading label="Why Stellar" title="Private files." accent="Public rules." />
+        <p className="landing-copy">Meridio runs on Stellar’s test network and covers the fees. Use sample files and test money while you explore.</p>
+      </div>
+      <div className="tech-grid">
+        {TECHNOLOGIES.map(([logo, name, lead, detail]) => (
+          <article key={logo}>
+            <h3 className="flex items-center gap-3 text-xl font-semibold tracking-tight">
+              <img src={`/logos/${logo}.svg`} alt="" width={27} height={27} className="size-7 object-contain" />{name}
+            </h3>
+            <p className="mt-6 mb-2 font-semibold">{lead}</p>
+            <p className="text-[15px] leading-relaxed text-muted">{detail}</p>
+          </article>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-5 border-t border-line px-6 py-6 text-[15px] sm:px-8">
+        <h3 className="font-semibold">Testnet contracts</h3>
+        {([["Drive", network.drive], ["Directory", network.directory]] as const).map(([name, address]) => (
+          <a key={name} href={explorer("contract", address)} className="inline-flex items-center gap-2 hover:text-action hover:underline" target="_blank" rel="noreferrer">
+            {name}<span className="font-mono text-xs text-muted">{address.slice(0, 6)}…{address.slice(-5)}</span><ArrowUpRight size={16} aria-hidden />
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Questions() {
+  const [open, setOpen] = useState<number | null>(0);
+  return (
+    <section id="questions" className="landing-row landing-info">
+      <Heading label="FAQ" title="Common" accent="questions" />
+      <div className="divide-y divide-line">
+        {QUESTIONS.map(([question, answer], index) => (
+          <div key={question}>
+            <h3>
+              <button type="button" aria-expanded={open === index} aria-controls={`faq-${index}`} onClick={() => setOpen(open === index ? null : index)}
+                className="flex w-full items-center justify-between gap-4 py-5 text-left text-lg font-medium tracking-tight">
+                {question}<Plus size={19} aria-hidden className={open === index ? "shrink-0 rotate-45 transition-transform" : "shrink-0 transition-transform"} />
+              </button>
+            </h3>
+            <p id={`faq-${index}`} hidden={open !== index} className="pr-6 pb-6 leading-relaxed text-muted">{answer}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const PlanPicture = () => (
+  <div className="grid gap-4">
+    <p className="border-b border-line pb-4">Find my offer letter and share it with Rahul</p>
+    <p className="text-xl font-semibold tracking-tight">Share with Rahul</p>
+    <p className="rounded-xl border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Offer letter.pdf</strong><span className="text-[13px] text-muted">File in Internships</span></p>
+    <p className="flex gap-2 rounded-xl bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" />The assistant’s key expires 10 minutes after approval.</p>
+    <p className="text-right text-sm font-semibold text-action">Waiting for your approval</p>
+  </div>
+);
+
+function SalePicture() {
+  const [price, setPrice] = useState("2 USDC");
+  const amount = Number.parseInt(price, 10);
+  return (
+    <figure>
+      <figcaption className="inline-flex items-center gap-2 font-semibold"><FileText size={19} aria-hidden />Organic chemistry notes.pdf</figcaption>
+      <div className="example-line mt-2">
+        <span>Price</span>
+        <Options label="Example price" values={["2 USDC", "5 USDC", "10 USDC"]} choice={price} select={setPrice} />
+      </div>
+      <dl aria-live="polite" aria-atomic="true" className="grid gap-4 pt-5 text-[15px]">
+        {([["Priya", 70], ["Sam", 30]] as const).map(([name, percent]) => (
+          <div key={name} className="flex justify-between gap-3">
+            <dt>{name} <span className="text-muted">· {percent}%</span></dt>
+            <dd className="font-semibold tabular-nums">{(amount * percent / 100).toFixed(2)} USDC</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-5 flex h-2 overflow-hidden rounded-full bg-gold" aria-hidden><span className="w-[70%] bg-action" /></div>
+    </figure>
+  );
+}
+
+const HistoryPicture = () => (
+  <div className="grid gap-4">
+    <p className="text-xl font-semibold tracking-tight">Rental agreement.pdf</p>
+    <Chip tone="good"><BadgeCheck size={16} />Unchanged. It’s exactly version 2</Chip>
+    <ol className="divide-y divide-line text-sm">
+      {[["ada", "saved version 2", "12 Dec"], ["ada", "shared with landlord until 31 Dec", "11 Dec"], ["ada", "saved version 1", "11 Dec"]].map(([who, did, when]) => (
+        <li key={did} className="flex justify-between gap-4 py-3"><span><strong className="font-semibold">{who}</strong> {did}</span><span className="text-muted">{when}</span></li>
+      ))}
+    </ol>
+  </div>
+);
+
+function Happens({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+  return (
+    <li className="grid grid-cols-[2.75rem_1fr] gap-5">
+      <span className="grid size-11 place-items-center rounded-full bg-gold text-lg font-bold" aria-hidden>{number}</span>
+      <div><h3 className="text-lg font-semibold tracking-tight">{title}</h3><p className="mt-1 leading-relaxed text-muted">{children}</p></div>
+    </li>
   );
 }

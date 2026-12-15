@@ -1,83 +1,46 @@
-import { type Bytes, type Network, toHex } from "@meridio/core";
-import { hash, Keypair, Operation, StrKey, xdr } from "@stellar/stellar-sdk";
-import { arg, ChainError, type Stellar } from "./stellar.ts";
+import { Address, Keypair, Operation } from "@stellar/stellar-sdk";
+import { accountAddress, accountInterface, accountSalt, type Bytes, type Chain, fromHex, type Owner, same, walletSalt } from "@meridio/core";
+import type { Relayer } from "./relayer.ts";
 
-const FRIENDBOT = "https://friendbot.stellar.org/";
+const KEY_LENGTH: Record<Owner["tag"], number> = { Passkey: 65, Ethereum: 20, Stellar: 32 };
 
-/** Passkey accounts: contracts on Stellar that only their owner's passkey can spend from. */
+export function readOwner(kind: string, key: string): Owner {
+  if (!Object.hasOwn(KEY_LENGTH, kind)) throw new Error("Unknown kind of owner");
+  const tag = kind as Owner["tag"];
+  return { tag, values: [fromHex(key, KEY_LENGTH[tag])] };
+}
+
+/** Puts people's account contracts on Stellar. Once there, we have no say over them. */
 export class Accounts {
-  private readonly stellar: Stellar;
-  private readonly network: Network;
-  /** Every account's address is worked out from this key, so it must stay the same. It holds no customer money. */
+  private readonly chain: Chain;
+  private readonly relayer: Relayer;
   private readonly deployer: Keypair;
 
-  constructor(stellar: Stellar, network: Network, deployerSecret: string) {
-    this.stellar = stellar;
-    this.network = network;
+  constructor(chain: Chain, relayer: Relayer, deployerSecret: string) {
+    this.chain = chain;
+    this.relayer = relayer;
     this.deployer = Keypair.fromSecret(deployerSecret);
+    if (this.deployer.publicKey() !== chain.network.deployer) throw new Error("DEPLOYER_SECRET doesn't belong to the deployer in networks.ts");
   }
 
-  address(salt: Bytes): string {
-    const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-      new xdr.HashIdPreimageContractId({
-        networkId: new Uint8Array(hash(new TextEncoder().encode(this.network.passphrase) as never)),
-        contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-          new xdr.ContractIdPreimageFromAddress({ address: arg.scAddress(this.deployer.publicKey()), salt }),
-        ),
-      }),
-    );
-    return StrKey.encodeContract(hash(preimage.toXDR() as never));
-  }
-
-  async create(salt: Bytes, key: Bytes): Promise<void> {
-    if (await this.exists(salt)) return;
+  async create(salt: Bytes, owner: Owner, device?: { id: Bytes; until: bigint }): Promise<void> {
+    if (owner.tag !== "Passkey") {
+      // A wallet's address comes from the wallet. Without this check, somebody could take it first.
+      if (!same(salt, await walletSalt(owner))) throw new Error("Wrong salt for this wallet");
+      // Anyone can know a wallet's address, so only the wallet itself may add a device. A new passkey is known to nobody.
+      if (device) throw new Error("A wallet has to approve its devices");
+    }
+    const { network } = this.chain;
+    if (await this.chain.exists(accountAddress(network, salt))) return;
+    const home = { directory: network.directory, drive: network.drive };
+    const args = accountInterface.spec.funcArgsToScVals("__constructor", { owner, home, keys: device ? [[device.id, { until: device.until, reach: { tag: "Device" } }]] : [] });
     const operation = Operation.createCustomContract({
-      address: arg.account(this.deployer.publicKey()),
-      wasmHash: Buffer.from(this.network.accountCode, "hex"),
-      salt: Buffer.from(salt),
-      constructorArgs: [arg.bytes(key)],
+      address: new Address(this.deployer.publicKey()),
+      wasmHash: fromHex(network.accountCode, 32),
+      salt: accountSalt(network, salt),
+      constructorArgs: args,
       source: this.deployer.publicKey(),
     });
-    await this.stellar.submit(operation, { owner: this.deployer });
-  }
-
-  exists(salt: Bytes): Promise<boolean> {
-    return this.stellar.hasContract(this.address(salt));
-  }
-
-  async balance(address: string): Promise<bigint> {
-    try {
-      return (await this.stellar.read("balance", [arg.address(address)], this.network.token)) as bigint;
-    } catch (error) {
-      // A wallet that has never held XLM doesn't exist on Stellar yet.
-      if (error instanceof ChainError && error.code !== "unavailable") return 0n;
-      throw error;
-    }
-  }
-
-  /** Test XLM only. Friendbot doesn't exist on the main network. */
-  async topUp(address: string): Promise<void> {
-    const response = await fetch(`${FRIENDBOT}?addr=${address}`);
-    if (!response.ok) throw new ChainError("unavailable", `Friendbot answered ${response.status} for ${address}`);
-  }
-
-  async send(from: string, to: string, amount: bigint, permission: string): Promise<void> {
-    const args = [arg.address(from), arg.address(to), arg.i128(amount)];
-    await this.stellar.call("transfer", args, { contract: this.network.token, auth: [readPermission(permission, from)] });
+    await this.relayer.send(operation, this.deployer);
   }
 }
-
-/**
- * Reads a signed permission and checks whose it is. Without this check, someone could write one that leans on the
- * account paying our network fees, and spend our money.
- */
-export function readPermission(text: string, owner: string): xdr.SorobanAuthorizationEntry {
-  const entry = xdr.SorobanAuthorizationEntry.fromXDR(text, "base64");
-  const { credentials } = entry;
-  const signedBy = credentials.type === "sorobanCredentialsAddressV2" && credentials.addressV2.address.toXDR("base64");
-  if (signedBy !== arg.scAddress(owner).toXDR("base64")) throw new Error(`Not a permission from ${owner}`);
-  return entry;
-}
-
-/** A new passkey's public key, as an uncompressed point. */
-export const isPasskey = (key: Bytes): boolean => key.length === 65 && toHex(key.subarray(0, 1)) === "04";

@@ -5,23 +5,24 @@ const { env } = process;
 
 function required(name: string): string {
   const value = env[name];
-  if (!value) throw new Error(`Missing ${name}. Run "pnpm --filter @meridio/api setup" first.`);
+  if (!value) throw new Error(`Missing ${name}. Run "pnpm run setup" first.`);
   return value;
 }
 
 export const config = {
   port: Number(env.PORT ?? 8788),
   dataDir: resolve(env.DATA_DIR ?? ".data"),
-  rpcUrl: env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org",
-  network: testnet,
+  network: { ...testnet, deployer: env.VITE_DEPLOYER || testnet.deployer, rpcUrl: env.STELLAR_RPC_URL ?? testnet.rpcUrl },
   /** Accounts that pay network fees. Each can have one transaction in flight, so several work side by side. */
-  relayerSecrets: required("RELAYER_SECRETS").split(","),
-  /** Passkey accounts get their addresses from this key. Changing it would lose track of every account. */
+  payerSecrets: required("RELAYER_SECRETS").split(","),
+  /** Account addresses are worked out from this key. Changing it would lose track of every account. */
   deployerSecret: required("DEPLOYER_SECRET"),
-  /** Encrypts Half B on disk. */
+  /** Every Half B comes from this secret. Losing it would lock everyone but the owners out. */
   keeperKey: fromHex(required("KEEPER_KEY"), 32),
+  /** Whether our IPFS node joins the public network and announces what it keeps. */
+  ipfsNetwork: env.IPFS_NETWORK !== "off",
   /** The header your proxy puts the visitor's address in. Leave empty when nothing sits in front of this server. */
   ipHeader: env.IP_HEADER ?? "",
-  /** The website allowed to call this server from a browser. Leave empty when both share one address. */
-  webOrigin: env.WEB_ORIGIN ?? "",
+  /** The websites allowed to call this server from a browser. Leave empty when both share one address. */
+  webOrigins: (env.WEB_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean),
 };

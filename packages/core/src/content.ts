@@ -1,12 +1,22 @@
-import { type Bytes, random } from "./bytes.ts";
+import type { Blocks } from "./blocks.ts";
+import { type Bytes, fromBase64Url, random, sha256, toBase64Url } from "./bytes.ts";
 import { aesKey } from "./crypto.ts";
 
 /** Files are locked in pieces, so a phone never holds a whole video in memory. */
 export const PIECE = 1024 * 1024;
-const TAG = 16;
 const SMALLEST = 64 * 1024;
+const AT_ONCE = 4;
 
-export const MAX_BYTES = 100 * PIECE;
+export const MAX_FILE = 256 * PIECE;
+
+/** Where a file's locked pieces are, and how to open them. Kept only inside the folder's encrypted document. */
+export interface Content {
+  key: string;
+  size: number;
+  blocks: string[];
+  /** SHA-256 of the file itself, for checking a copy against it. */
+  sha256: string;
+}
 
 /**
  * Rounds a size up so it reveals little about the file (the Padmé scheme). Adds at most 12%, except to tiny files,
@@ -19,11 +29,6 @@ export function paddedSize(size: number): number {
   return Math.ceil(size / step) * step;
 }
 
-export const lockedSize = (size: number): number => {
-  const padded = paddedSize(size);
-  return padded + Math.ceil(padded / PIECE) * TAG;
-};
-
 /** Each piece is bound to its position, and the last one is marked, so pieces can't be moved, dropped or cut off. */
 function nonce(index: number, last: boolean): Bytes {
   const iv = new Uint8Array(12);
@@ -32,75 +37,45 @@ function nonce(index: number, last: boolean): Bytes {
   return iv;
 }
 
-export interface Locked {
-  key: Bytes;
-  blob: Blob;
-}
-
-export async function lockContent(content: Blob, onProgress?: (done: number) => void): Promise<Locked> {
+export async function storeContent(blocks: Blocks, file: Blob, onProgress?: (done: number) => void): Promise<Content> {
   const raw = random(32);
   const key = await aesKey(raw, "encrypt");
-  const size = paddedSize(content.size);
+  const size = paddedSize(file.size);
   const count = Math.ceil(size / PIECE);
-  const parts: Blob[] = [];
-  for (let i = 0; i < count; i++) {
+  const names = await inOrder(count, onProgress, async (i) => {
     const start = i * PIECE;
     const plain = new Uint8Array(Math.min(PIECE, size - start));
-    plain.set(new Uint8Array(await content.slice(start, start + PIECE).arrayBuffer()));
-    const body = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce(i, i === count - 1) }, key, plain);
-    parts.push(new Blob([body]));
-    onProgress?.((i + 1) / count);
-  }
-  return { key: raw, blob: new Blob(parts) };
+    plain.set(new Uint8Array(await file.slice(start, start + PIECE).arrayBuffer()));
+    const locked = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce(i, i === count - 1) }, key, plain);
+    return toBase64Url(await blocks.put(new Uint8Array(locked)));
+  });
+  return { key: toBase64Url(raw), size: file.size, blocks: names, sha256: await fingerprint(file) };
 }
 
-/** Unlocks pieces as they arrive. `size` is the real size, so the padding is dropped. */
-export async function unlockContent(
-  locked: ReadableStream<Uint8Array>,
-  rawKey: Bytes,
-  size: number,
-  onProgress?: (done: number) => void,
-): Promise<Blob> {
-  const key = await aesKey(rawKey, "decrypt");
-  const total = paddedSize(size);
-  const count = Math.ceil(total / PIECE);
-  const parts: Blob[] = [];
-  const buffer = new Uint8Array(PIECE + TAG);
-  let filled = 0;
+export async function loadContent(blocks: Blocks, content: Content, type: string, onProgress?: (done: number) => void): Promise<Blob> {
+  const key = await aesKey(fromBase64Url(content.key), "decrypt");
+  const count = content.blocks.length;
+  const parts = await inOrder(count, onProgress, async (i) => {
+    const locked = await blocks.get(fromBase64Url(content.blocks[i]!));
+    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce(i, i === count - 1) }, key, locked)]);
+  });
+  return new Blob(parts).slice(0, content.size, type);
+}
 
-  const unlockPiece = async () => {
-    const index = parts.length;
-    if (index >= count) throw new Error("The file has extra data");
-    const iv = nonce(index, index === count - 1);
-    parts.push(new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, buffer.slice(0, filled))]));
-    filled = 0;
-    onProgress?.(parts.length / count);
+export const fingerprint = async (file: Blob): Promise<string> => toBase64Url(await sha256(new Uint8Array(await file.arrayBuffer())));
+
+/** Works on a few pieces at once and returns the results in order. */
+async function inOrder<T>(count: number, onProgress: ((done: number) => void) | undefined, work: (index: number) => Promise<T>): Promise<T[]> {
+  const results = new Array<T>(count);
+  let next = 0;
+  let finished = 0;
+  const worker = async () => {
+    while (next < count) {
+      const index = next++;
+      results[index] = await work(index);
+      onProgress?.(++finished / count);
+    }
   };
-
-  for await (const chunk of chunks(locked)) {
-    for (let at = 0; at < chunk.length; ) {
-      const take = Math.min(buffer.length - filled, chunk.length - at);
-      buffer.set(chunk.subarray(at, at + take), filled);
-      filled += take;
-      at += take;
-      if (filled === buffer.length) await unlockPiece();
-    }
-  }
-  if (filled > 0) await unlockPiece();
-  if (parts.length !== count) throw new Error("The file is incomplete");
-  return new Blob(parts).slice(0, size);
-}
-
-/** Safari can't loop over a stream directly. */
-async function* chunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-  const reader = stream.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      yield value;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, count) }, worker));
+  return results;
 }

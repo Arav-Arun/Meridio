@@ -40,3 +40,5 @@ export function fromBase64Url(text: string): Bytes {
 export async function sha256(data: Uint8Array): Promise<Bytes> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as Bytes));
 }
+
+export const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);

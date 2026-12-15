@@ -7,7 +7,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel run dev",
+    "dev": "pnpm --filter @meridio/api --filter @meridio/web --parallel run dev",
+    "setup": "pnpm --filter @meridio/api run setup",
+    "contracts": "node contracts/scripts/publish.ts",
+    "check:deployment": "node apps/api/test/deployment.ts",
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck"
   },
