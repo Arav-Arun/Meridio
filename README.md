@@ -59,6 +59,16 @@ flowchart LR
 4. **When access ends, the key changes.** The contract works out the key's name from the current rules and the clock. An end date that passes changes the key without anyone sending a transaction.
 5. **You keep a sealed copy of every key**, so you can open your own files without the key service.
 
+### What Stellar verifies
+
+| On Stellar | Off-chain |
+| --- | --- |
+| Smart-account ownership and device or assistant key permissions | Private signing and decryption keys stay on the user's device, with encrypted key envelopes and the key service described below |
+| Folder content hash, access grants, team membership, time limits and ownership | Encrypted file blocks and folder documents are served from Meridio's blockstore |
+| Token balances, transfers, sale terms and the purchase that grants access | The index helps the browser discover shares and read history. It grants zero permissions |
+
+Stellar is a public ledger. Meridio keeps filenames and file contents out of ledger state and checks downloaded blocks against their content hashes. Public account names, addresses and access relationships are visible on-chain.
+
 ### The assistant
 
 The assistant turns requests to share, find or organize files into a plan you can review.
@@ -87,6 +97,7 @@ Everything it does can also be done by clicking.
 - **Passkey.** Your device creates a WebAuthn credential. The relayer deploys a Soroban account with that credential's public key as owner. Face ID, a fingerprint or a device PIN unlocks the credential locally.
 - **MetaMask or a Stellar wallet.** You can instead create a Soroban account owned by the connected wallet's address. MetaMask approves Stellar authorization requests by signing messages. A passkey and MetaMask currently create separate accounts.
 - **Fewer prompts.** Sign-in installs a limited device key on-chain. The browser uses it to sign everyday drive operations. Spending tokens or transferring ownership requires the owner credential. Stellar verifies the signatures, and the relayer submits the transaction and pays the fee.
+- **Device control.** Settings lists active device keys read from the smart contract. Approve with your owner credential to revoke another device's right to sign drive actions. A browser with a revoked device key must sign in again to resume a saved session.
 - **Funding.** Find your Soroban account address in **Settings**. Choose **Add test money** to fund that address with test tokens. The balance belongs to the Stellar smart account, so it may not appear in the connected wallet's balance display.
 
 ## On testnet
@@ -99,7 +110,8 @@ Everything it does can also be done by clicking.
 
 Real transactions:
 [share a folder](https://stellar.expert/explorer/testnet/tx/3f45a3b71644b445e74f9b27928745058702049da5f7e97b742e84b54f72e5b5),
-[pay for a file and get in](https://stellar.expert/explorer/testnet/tx/01328ac7049467e0e64f3dc6cb1ff921b6b4486e3a1396c5859568e7b9830e3e),
+[share a folder with a team](https://stellar.expert/explorer/testnet/tx/8f1f318031da8507e495ab5a4e6fc63c9752a2ae3d9bb0b3b6197e4f80c1f37a),
+[pay 2 test USDC and get access](https://stellar.expert/explorer/testnet/tx/74d81edb6629479adaed4283169400cfa738a19ccc2af324670dd7c23a56f63e),
 [remove everyone](https://stellar.expert/explorer/testnet/tx/3ebb77e98691c921b082e9e6d4d2d1b56b0e0f7cdce6c337d30cf16f761cae0c),
 [turn on quantum-safe approval](https://stellar.expert/explorer/testnet/tx/64ebaf3d4ab36b7a529f09bb0401582f6537cf4024e8ae96ca65785807e1b2e7),
 [take over a folder](https://stellar.expert/explorer/testnet/tx/deccc44c059cce0043f60699881b3d75f80f4ab1db81abeee637ad1d21cfd7fe).
@@ -128,7 +140,7 @@ pnpm run check:deployment              # read-only checks of the public site and
 pnpm --filter @meridio/api run live    # a whole story with two new people on testnet, about 4 minutes
 ```
 
-`live` needs the server from `pnpm dev` to be running. It checks sharing, versions, file moves, a test USDC purchase, ownership transfer and the folder history.
+`live` needs the server from `pnpm dev` to be running. It creates two accounts and checks direct links, typed assistant plans and their permission limits, device revocation, team membership, versions, file moves, the test USDC purchase, ownership transfer and history verification.
 
 ## Where things are
 
@@ -169,6 +181,12 @@ pnpm --filter @meridio/api run live    # a whole story with two new people on te
 
 ## Where it came from
 
-Meridio grew out of my earlier encrypted file app on Ethereum. The split-key idea and parts of the interface build on that work. Meridio also had a prior deals prototype on Stellar. The Full Orbit entry presents the private drive, with expiring access, delegated assistant approvals and pay-to-open file sales. [Haven](https://github.com/Arav-Arun/Haven) · [Earlier Meridio prototype](https://github.com/Arav-Arun/Meridio/commit/fb80b86a)
+Meridio grew out of Haven, my earlier encrypted file app on Ethereum. The split-key design and parts of the interface build on that work. Meridio also had an earlier Stellar deals prototype. For Full Orbit, the new private drive combines three Stellar workflows.
+
+- **Delegate a single job.** A reviewed command can grant the assistant permission for specific actions and folders, limited by an expiry and use count enforced by the account contract.
+- **Buy access in one transaction.** The drive contract splits payment among collaborators and grants access in the same Stellar transaction.
+- **Manage the device that signs.** A passkey or wallet owns the Soroban account. On-chain device keys handle routine work and the owner can revoke them from Settings.
+
+[Haven](https://github.com/Arav-Arun/Haven) · [Earlier Meridio prototype](https://github.com/Arav-Arun/Meridio/commit/fb80b86a)
 
 The marks on the front page are from [Simple Icons](https://simpleicons.org) and belong to their owners. The pictures of the gold folder were made with an image generator.

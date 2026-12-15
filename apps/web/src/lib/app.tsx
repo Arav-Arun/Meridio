@@ -134,9 +134,12 @@ export function useLive(folders: string[]): void {
 
 /** Runs one action at a time and keeps what went wrong, unless the person simply closed the prompt. */
 export function useAction() {
+  const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const run = useCallback(async (action: () => Promise<unknown>): Promise<boolean> => {
+    if (running.current) return false;
+    running.current = true;
     setBusy(true);
     setError(undefined);
     try {
@@ -146,6 +149,7 @@ export function useAction() {
       if (!wasDismissed(problem)) setError(problem);
       return false;
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);

@@ -6,7 +6,7 @@ import type { Network } from "../networks.ts";
 import { Api } from "./api.ts";
 import { DriveError } from "./errors.ts";
 import { Receipts } from "./receipts.ts";
-import type { DeviceStore, Me, OwnerKey, Person } from "./types.ts";
+import type { DeviceStore, Me, OwnerKey, OwnerSigner, Person } from "./types.ts";
 
 const DAY = 24 * 60 * 60;
 const DEVICE_DAYS = 30;
@@ -150,7 +150,45 @@ export async function restore(ctx: Context): Promise<Me | null> {
   const bytes = await ctx.store.get(savedAs(ctx));
   if (!bytes) return null;
   const { secret, device, ...me } = JSON.parse(new TextDecoder().decode(bytes)) as Saved;
-  return ctx.begin({ ...me, identity: identityFrom(fromHex(secret, 32)), device: signingKey(fromHex(device, 32)) });
+  const signing = signingKey(fromHex(device, 32));
+  const devices = await registeredDevices(ctx, me.account, signing.public);
+  if (!devices.some((device) => device.current)) {
+    await ctx.store.delete(savedAs(ctx));
+    return null;
+  }
+  return ctx.begin({ ...me, identity: identityFrom(fromHex(secret, 32)), device: signing });
+}
+
+export interface Device {
+  id: string;
+  until: number;
+  current: boolean;
+}
+
+async function registeredDevices(ctx: Context, account: string, current: Bytes): Promise<Device[]> {
+  const keys = await ctx.chain.account(account, "keys");
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  return keys
+    .filter(([, key]) => key.reach.tag === "Device" && key.until > now)
+    .map(([id, key]) => ({ id: toHex(id), until: Number(key.until), current: same(id, current) }))
+    .sort((a, b) => Number(b.current) - Number(a.current) || b.until - a.until);
+}
+
+export function devices(ctx: Context): Promise<Device[]> {
+  const { account, device } = ctx.session;
+  return registeredDevices(ctx, account, device.public);
+}
+
+export async function revokeDevice(ctx: Context, owner: OwnerSigner, id: string): Promise<void> {
+  const { account } = ctx.session;
+  if (!(await devices(ctx)).some((device) => device.id === id && !device.current)) throw new DriveError("stale");
+  await ctx.receipts.run("Revoke device key", async (report) => {
+    const args = accountInterface.args("remove_key", { id: fromHex(id, 32) });
+    const tx = await ctx.sendAs({ account, sign: owner.sign }, {
+      contract: account, method: "remove_key", args, says: `Remove device key ${id.slice(0, 8)} from my Meridio account.`,
+    });
+    report({ label: "Device key removed on Stellar", tx });
+  });
 }
 
 export async function claimName(ctx: Context, name: string): Promise<Me> {

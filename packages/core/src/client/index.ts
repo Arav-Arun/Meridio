@@ -38,6 +38,8 @@ export class Drive {
   signIn = (key: OwnerKey) => session.signIn(this.ctx, key);
   restore = () => session.restore(this.ctx);
   signOut = () => session.signOut(this.ctx);
+  devices = () => session.devices(this.ctx);
+  revokeDevice = (owner: OwnerSigner, id: string) => session.revokeDevice(this.ctx, owner, id);
   claimName = async (name: string) => {
     const [me] = await Promise.all([session.claimName(this.ctx, name), folders.ensureHome(this.ctx)]);
     return me;

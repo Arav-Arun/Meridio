@@ -3,8 +3,8 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { CopyLink } from "../components/ShareDialog.tsx";
 import { Button, ErrorNote } from "../components/ui.tsx";
-import { drive, network, useAction, useApp, useLoad } from "../lib/app.tsx";
-import { explorer } from "../lib/format.ts";
+import { drive, network, ownerSigner, useAction, useApp, useLoad } from "../lib/app.tsx";
+import { explorer, formatDate } from "../lib/format.ts";
 
 const SIGNS_WITH = { Passkey: "A passkey", Ethereum: "An Ethereum wallet", Stellar: "A Stellar wallet" };
 
@@ -41,6 +41,34 @@ export function Settings() {
       </dl>
       <ErrorNote error={error ?? balanceError} />
       <p className="text-sm text-muted">You only need money to buy files. Meridio pays every network fee. This is Stellar’s test network, so none of it is real.</p>
+      <Devices account={me.account} />
     </div>
+  );
+}
+
+function Devices({ account }: { account: string }) {
+  const { changed } = useApp();
+  const { data, error } = useLoad(`devices:${account}`, drive.devices);
+  const action = useAction();
+  return (
+    <section aria-labelledby="devices" className="surface grid gap-4 rounded-xl p-5">
+      <h2 id="devices" className="text-xl font-semibold">Device keys</h2>
+      <p className="text-sm text-muted">Revoke a device to stop it signing drive actions. Revocation cannot erase files or keys the device already saved.</p>
+      {error ? <Button className="w-fit" onClick={changed}>Retry device list</Button> : data ? (
+        <ul className="divide-y divide-line">
+          {data.map(({ id, until, current }) => (
+            <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="grid gap-1">
+                <span className="font-semibold">{current ? "This device" : `Device ${id.slice(0, 8)}`}</span>
+                <span className="text-sm text-muted">Expires {formatDate(until)}</span>
+              </div>
+              {!current && <Button disabled={action.busy} onClick={() => void action.run(async () => drive.revokeDevice(await ownerSigner(), id))}>Revoke device</Button>}
+            </li>
+          ))}
+          {data.length === 0 && <li className="py-3 text-sm text-muted">No active device keys.</li>}
+        </ul>
+      ) : <p role="status" className="text-sm text-muted">Checking device keys on Stellar…</p>}
+      <ErrorNote error={action.error ?? error} />
+    </section>
   );
 }

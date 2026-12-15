@@ -19,7 +19,7 @@ export function HistoryDialog({ id, name, onClose }: { id: string; name: string;
       <ErrorNote error={error} />
       {!data && !error && <Skeleton />}
       {data && (data.genuine
-        ? <Chip tone="good"><BadgeCheck size={16} aria-hidden />Checked: this is the full history, exactly as Stellar recorded it</Chip>
+        ? <Chip tone="good"><BadgeCheck size={16} aria-hidden />History entries match the hash on Stellar</Chip>
         : <Chip tone="warn"><TriangleAlert size={16} aria-hidden />Some entries are still arriving, or don’t match Stellar</Chip>)}
       <ol className="flex flex-col divide-y divide-line text-sm">
         {data?.entries.map(({ number, at, by, action, tx }) => (

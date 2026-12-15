@@ -19,6 +19,7 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Accounts, readOwner } from "./accounts.ts";
 import type { Faucet } from "./faucet.ts";
 import { atMost, DAY, limiter, MINUTE, parse, readBody, refuse } from "./http.ts";
@@ -32,6 +33,9 @@ import type { IndexStore } from "./store.ts";
 const JSON_LIMIT = 64 * 1024;
 const KEYS_AT_ONCE = 32;
 const HEARTBEAT_MS = 25_000;
+const MAX_STREAMS = 256;
+const LIVE_FOLDERS = 50;
+const STREAMS_PER_VISITOR = 12;
 
 export interface Services {
   network: Network;
@@ -59,6 +63,8 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
   if (webOrigins.length > 0) app.use(cors({ origin: webOrigins, allowMethods: ["GET", "POST"], allowHeaders: ["content-type"], maxAge: 86_400 }));
   const limit = limiter(limits, visitor);
   const json = atMost(JSON_LIMIT);
+  const connections = new Map<string, number>();
+  let streams = 0;
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
@@ -119,7 +125,9 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
 
   app.post("/keys", json, async (c) => {
     limit(c, "keys", 1200, 10 * MINUTE);
-    const { who, wanted, link } = await readBody<KeysBody>(c);
+    const body = await readBody<KeysBody | null>(c);
+    if (!body || typeof body.who !== "string") throw refuse(400, "bad-request");
+    const { who, wanted, link } = body;
     if (!Array.isArray(wanted) || wanted.length > KEYS_AT_ONCE) throw refuse(400, "bad-request");
     const box = await boxFor(address(who), link);
     const boxes = await Promise.all(
@@ -159,21 +167,48 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
 
   /** Sends a folder's id whenever it changes, or the account's address when something new was shared with it. */
   app.get("/live", (c) => {
-    const watched = new Set((c.req.query("folders") ?? "").split(",").filter(Boolean).map(folderId));
-    const account = c.req.query("account");
+    const folders = (c.req.query("folders") ?? "").split(",").filter(Boolean);
+    if (folders.length > LIVE_FOLDERS) throw refuse(400, "bad-request");
+    const watched = new Set(folders.map(folderId));
+    const requested = c.req.query("account");
+    const account = requested ? address(requested) : undefined;
+    const ip = visitor(c);
+    const active = connections.get(ip) ?? 0;
+    if (streams >= MAX_STREAMS || active >= STREAMS_PER_VISITOR) throw refuse(429, "slow-down");
+    connections.set(ip, active + 1);
+    streams++;
     return streamSSE(c, async (stream) => {
-      const known = new Set(account ? store.foldersOf([account]) : []);
-      const stop = indexer.onChange((changed) => {
-        for (const folder of changed) if (watched.has(folder)) void stream.writeSSE({ data: folder });
-        if (!account) return;
-        const shared = store.foldersOf([account]);
-        if (shared.some((folder) => !known.has(folder) || changed.includes(folder))) void stream.writeSSE({ data: account });
-        for (const folder of shared) known.add(folder);
-      });
-      stream.onAbort(stop);
-      while (!stream.aborted) {
-        await stream.writeSSE({ event: "still-here", data: "" });
-        await stream.sleep(HEARTBEAT_MS);
+      const controller = new AbortController();
+      let open = true;
+      let stop: (() => void) | undefined;
+      const close = () => {
+        if (!open) return;
+        open = false;
+        controller.abort();
+        stop?.();
+        streams--;
+        const count = connections.get(ip) ?? 0;
+        if (count <= 1) connections.delete(ip);
+        else connections.set(ip, count - 1);
+      };
+      stream.onAbort(close);
+      try {
+        const known = new Set(account ? store.foldersOf([account]) : []);
+        stop = indexer.onChange((changed) => {
+          for (const folder of changed) if (watched.has(folder)) void stream.writeSSE({ data: folder });
+          if (!account) return;
+          const shared = store.foldersOf([account]);
+          if (shared.some((folder) => !known.has(folder) || changed.includes(folder))) void stream.writeSSE({ data: account });
+          for (const folder of shared) known.add(folder);
+        });
+        while (!stream.aborted) {
+          await stream.writeSSE({ event: "still-here", data: "" });
+          await sleep(HEARTBEAT_MS, undefined, { signal: controller.signal }).catch((error: unknown) => {
+            if (!controller.signal.aborted) throw error;
+          });
+        }
+      } finally {
+        close();
       }
     });
   });

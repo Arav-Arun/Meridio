@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type DeviceStore, Drive, type DriveErrorCode, isDriveError, type OwnerKey, random, sha256, stellarProof, walletMessage, walletSalt } from "@meridio/core";
+import { Library, prepare, understand } from "../../../packages/assistant/src/index.ts";
 import { config } from "../src/config.ts";
 
 const { network } = config;
@@ -44,12 +45,34 @@ async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
 const refused = (code: DriveErrorCode) => (error: unknown) => isDriveError(error) && error.code === code;
 const text = (content: string, name: string) => ({ name, data: new Blob([content], { type: "text/plain" }) });
 
+async function verifiedHistory(drive: Drive, folder: string) {
+  // Transaction confirmation can precede indexing of its event. Give the
+  // index time to catch up while requiring a matching ledger hash.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const history = await drive.activity(folder);
+    if (history.genuine) return history;
+    await sleep(1000);
+  }
+  assert.fail("Indexed history did not match Stellar within 20 seconds");
+}
+
 const tag = Buffer.from(random(4)).toString("hex");
 const [ana, rahul] = [Drive.connect({ network, apiUrl: API, store: memory() }), Drive.connect({ network, apiUrl: API, store: memory() })];
 const [anaKey, rahulKey] = [await wallet(), await wallet()];
+const evidence: { case: string; tx: string; folder: string }[] = [];
 
 await step("Both sign in without owning any XLM", () => Promise.all([ana.signIn(anaKey), rahul.signIn(rahulKey)]));
 await step("Both take a name and get a drive", () => Promise.all([ana.claimName(`ana-${tag}`), rahul.claimName(`rahul-${tag}`)]));
+await step("Ana revokes a second device and its saved session is rejected", async () => {
+  const saved = memory();
+  const laptop = Drive.connect({ network, apiUrl: API, store: saved });
+  await laptop.signIn(anaKey);
+  const another = (await ana.devices()).find((device) => !device.current);
+  assert(another);
+  assert.equal((await laptop.restore())?.account, ana.me!.account);
+  await ana.revokeDevice(anaKey, another.id);
+  assert.equal(await Drive.connect({ network, apiUrl: API, store: saved }).restore(), null);
+});
 
 const work = await step("Ana makes a folder", () => ana.createFolder(ana.home, "Work"));
 await step("Ana uploads two files", () => ana.upload(work.id, [text("You are hired", "Offer letter.txt"), text("My notes", "Notes.txt")]));
@@ -87,9 +110,23 @@ await step("Ana checks an old copy against it", async () => {
   assert.equal(await ana.checkCopy(offer, new Blob(["You are fired"])), null);
 });
 
-await step("The assistant shares the folder by itself, within its limits", () =>
-  ana.withAssistant({ actions: ["share"], folders: [work.id], uses: 1 }, (assistant) => assistant.share({ folder: work.id }, friend, { role: "editor", until: null })),
-);
+await step("A typed command previews its plan and shares only after approval", async () => {
+  const command = `Share Work with ${friend.name!} as an editor for a day`;
+  const [intent] = understand(command);
+  assert(intent?.do === "share");
+  const branches = await ana.everything();
+  const library = new Library(memory(), async () => "", async () => []);
+  await library.sync(branches, ana.home);
+  const plan = await prepare(intent, { drive: ana, library, branches, here: work.id, owner: async () => anaKey });
+  assert(plan.kind === "confirm");
+  await assert.rejects(rahul.page(work.id), refused("no-access"));
+  await plan.run(plan.chosen);
+  assert.equal((await rahul.page(work.id)).folder.role, "editor");
+  const history = await verifiedHistory(ana, work.id);
+  const entry = history.entries.find((entry) => entry.action.tag === "Shared");
+  assert(history.genuine && entry);
+  evidence.push({ case: "Assistant share", tx: entry.tx, folder: work.id });
+});
 await assert.rejects(
   ana.withAssistant({ actions: ["share"], folders: [work.id], uses: 1 }, (assistant) => assistant.unshareEveryone(work.id)),
   refused("refused"),
@@ -144,6 +181,10 @@ await step("Rahul buys Ana's research for 2 test USDC", async () => {
   await assert.rejects(rahul.buy(rahulKey, { ...quote, token: network.xlm }), refused("stale"));
   await assert.rejects(rahul.buy(rahulKey, { ...quote, days: 0 }), refused("stale"));
   await rahul.buy(rahulKey, quote);
+  const { entries, genuine } = await verifiedHistory(rahul, research.id);
+  const bought = entries.find((entry) => entry.action.tag === "Bought");
+  assert(genuine && bought);
+  evidence.push({ case: "Purchase", tx: bought.tx, folder: research.id });
   const { files } = await rahul.page(research.id);
   assert.equal(await (await rahul.download(files[0]!)).text(), "Secret findings");
   assert.equal(await ana.balance(network.usdc), price);
@@ -172,8 +213,29 @@ await step("Ana gives the folder to Rahul", async () => {
 });
 
 await step("The history matches what Stellar vouches for", async () => {
-  const { entries, genuine } = await rahul.activity(work.id);
+  const { entries, genuine } = await verifiedHistory(rahul, work.id);
   assert(genuine);
+  for (const [action, label] of [["Shared", "Share"], ["Locked", "End access"], ["OwnershipTaken", "Transfer ownership"]] as const) {
+    const entry = entries.find((entry) => entry.action.tag === action);
+    if (entry) evidence.push({ case: label, tx: entry.tx, folder: work.id });
+  }
   console.log(`  ${entries.length} entries: ${entries.map((entry) => entry.action.tag).reverse().join(", ")}`);
 });
+await step("Team membership grants access and revoking membership ends it", async () => {
+  const team = await ana.createFolder(ana.home, "Studio", "team");
+  const drafts = await ana.createFolder(ana.home, "Drafts");
+  await ana.upload(drafts.id, [text("Studio draft", "Readme.txt")]);
+  await ana.share({ folder: team.id }, friend, { role: "viewer", until: now() + DAY });
+  await ana.shareWithTeam({ folder: drafts.id }, team.id, { role: "viewer", until: now() + DAY });
+  const { files } = await rahul.page(drafts.id);
+  assert.equal(await (await rahul.download(files[0]!)).text(), "Studio draft");
+  await assert.rejects(rahul.upload(drafts.id, [text("Blocked", "Blocked.txt")]), refused("no-access"));
+  const history = await verifiedHistory(ana, drafts.id);
+  const entry = history.entries.find((entry) => entry.action.tag === "SharedWithTeam");
+  assert(history.genuine && entry);
+  evidence.push({ case: "Team share", tx: entry.tx, folder: drafts.id });
+  await ana.unshare(team.id, [{ id: friend.account, kind: "person" }]);
+  await assert.rejects(rahul.page(drafts.id), refused("no-access"));
+});
 console.log("Everything worked.");
+console.log(JSON.stringify({ network: "Stellar testnet", seller: ana.me, buyer: rahul.me, evidence }));

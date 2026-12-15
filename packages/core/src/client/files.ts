@@ -2,7 +2,8 @@ import { random, toHex } from "../bytes.ts";
 import type { ChildRecord, Contents, FileRecord, FileVersion } from "../document.ts";
 import { fingerprint, loadContent, MAX_FILE, storeContent } from "../content.ts";
 import { DriveError } from "./errors.ts";
-import { change, homeId, lock, makeFolder, newRecord, open, toFile } from "./folders.ts";
+import { Role } from "../generated/drive.ts";
+import { change, homeId, lock, makeFolder, newRecord, open, toFile, view } from "./folders.ts";
 import type { Context } from "./session.ts";
 import type { FileEntry, Place } from "./types.ts";
 
@@ -15,7 +16,10 @@ export interface NewFile {
 
 /** Stores several files and records them in one change, so many files cost no more than one. */
 export async function upload(ctx: Context, folder: string, files: NewFile[], onProgress?: (file: number, done: number) => void): Promise<void> {
+  if (files.length === 0) return;
   for (const { data } of files) if (data.size > MAX_FILE) throw new DriveError("too-large");
+  const { access } = await view(ctx, folder);
+  if (access.role === Role.None || access.role === Role.Viewer) throw new DriveError("no-access");
   const label = files.length === 1 ? files[0]!.name : `${files.length} files`;
   await ctx.receipts.run(`Upload ${label}`, async (report) => {
     const versions: FileVersion[] = [];

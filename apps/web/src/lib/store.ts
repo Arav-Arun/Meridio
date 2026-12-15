@@ -1,5 +1,5 @@
 import type { DeviceStore } from "@meridio/core";
-import { createStore, del, get, set } from "idb-keyval";
+import { createStore, del, get, set, update } from "idb-keyval";
 
 const KEY = "key";
 const NONCE = 12;
@@ -16,8 +16,11 @@ export function createDeviceStore(): DeviceStore {
     const known = await get<CryptoKey>(KEY, database);
     if (known) return known;
     const fresh = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    await set(KEY, fresh, database);
-    return fresh;
+    // Multiple tabs may generate candidates at once. A single IndexedDB transaction
+    // selects the first key so a later tab cannot replace it.
+    let chosen = fresh;
+    await update<CryptoKey>(KEY, (installed) => (chosen = installed ?? fresh), database);
+    return chosen;
   };
   const deviceKey = () => (key ??= loadKey());
 
