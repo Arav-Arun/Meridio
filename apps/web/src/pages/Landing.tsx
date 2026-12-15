@@ -57,30 +57,32 @@ export function Landing() {
           </div>
         </section>
 
-        <div className="landing-body">
-          <Feature label="Sharing" title="Choose a role." accent="Set an end date." picture={<SharingExample />}>
-            Give Rahul an hour to read a draft or a week to help edit it. Try changing his invitation here. You can end access early from your drive.
-          </Feature>
-          <Feature flip label="Assistant" title="Say what you need." accent="Check the plan." picture={<PlanPicture />}>
-            Tell Meridio which file to share and who should receive it. Review the file and recipient before you approve. You can also type your request.
-          </Feature>
-          <Feature label="Payments" title="Sell your notes." accent="Split the payment." picture={<SalePicture />}>
-            Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. Try a different price to see each person’s share.
-          </Feature>
-          <Feature flip label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
-            Got a rental agreement back by email? Compare it with the versions in your drive. Meridio checks the file on your device and tells you which version matches.
-          </Feature>
-          <Technology />
-          <section id="how" className="landing-row landing-info">
-            <Heading label="How it works" title="What happens" accent="to your file?" />
-            <ol className="grid gap-7">
-              <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser.</Happens>
-              <Happens number={2} title="The folder key splits in two">Your recipient gets one half, encrypted for them. The key service holds the other half.</Happens>
-              <Happens number={3} title="Stellar checks access">When someone opens a file, the key service checks their permission on Stellar before releasing its half.</Happens>
-              <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
-            </ol>
-          </section>
-          <Questions />
+        <div className="landing-content">
+          <div className="landing-body">
+            <Feature label="Sharing" title="Choose a role." accent="Set an end date." picture={<SharingExample />}>
+              Give Rahul an hour to read a draft or a week to help edit it. Try changing his invitation here. You can end access early from your drive.
+            </Feature>
+            <Feature flip label="Assistant" title="Say what you need." accent="Check the plan." picture={<PlanPicture />}>
+              Tell Meridio which file to share and who should receive it. Review the file and recipient before you approve. You can also type your request.
+            </Feature>
+            <Feature label="Payments" title="Sell your notes." accent="Split the payment." picture={<SalePicture />}>
+              Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. Try a different price to see each person’s share.
+            </Feature>
+            <Feature flip label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
+              Got a rental agreement back by email? Compare it with the versions in your drive. Meridio checks the file on your device and tells you which version matches.
+            </Feature>
+            <Technology />
+            <section id="how" className="landing-row landing-info">
+              <Heading label="How it works" title="What happens" accent="to your file?" />
+              <ol className="grid gap-7">
+                <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser.</Happens>
+                <Happens number={2} title="The folder key splits in two">Your recipient gets one half, encrypted for them. The key service holds the other half.</Happens>
+                <Happens number={3} title="Stellar checks access">When someone opens a file, the key service checks their permission on Stellar before releasing its half.</Happens>
+                <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
+              </ol>
+            </section>
+            <Questions />
+          </div>
         </div>
         <section className="landing-close">
           <h2>Ready to share your first folder?</h2>
