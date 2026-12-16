@@ -22,7 +22,7 @@ export function SendLink({ url, title }: { url: string; title: string }) {
   return (
     <div className="flex flex-col gap-4">
       <CopyLink url={url} />
-      <div className="flex items-center gap-4 rounded-xl bg-paper p-4">
+      <div className="flex items-center gap-4 bg-paper p-4">
         <QrCode text={url} />
         <div className="flex min-w-0 flex-col items-start gap-3 text-sm">
           <p>Let someone near you scan this with their camera.</p>
@@ -41,7 +41,7 @@ function QrCode({ text }: { text: string }) {
     return { size, path: data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : []))).join("") };
   }, [text]);
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code for this link" shapeRendering="crispEdges" className="size-36 shrink-0 rounded-lg bg-white text-ink sm:size-40">
+    <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code for this link" shapeRendering="crispEdges" className="size-36 shrink-0 bg-white text-ink sm:size-40">
       <path d={path} fill="currentColor" />
     </svg>
   );

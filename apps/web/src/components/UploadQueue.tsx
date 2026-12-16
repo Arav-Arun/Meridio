@@ -42,7 +42,7 @@ export function UploadQueue({ uploads: { batches, add }, picker }: Props) {
       <input ref={picker} type="file" multiple hidden onChange={(event) => (void add(event.target.files), (event.target.value = ""))} />
       <ul aria-label="Uploads" className="flex flex-col gap-2 empty:hidden">
         {batches.map(({ id, label, done, state, error }) => (
-          <li key={id} className="surface rounded-xl px-4 py-3 text-sm">
+          <li key={id} className="surface px-4 py-3 text-sm">
             <div className="flex items-center justify-between gap-3">
               <span className="truncate font-semibold">{label}</span>
               {state === "working" && <span className="shrink-0 text-muted">{done < 1 ? "Encrypting and uploading" : "Saving to your folder"}</span>}

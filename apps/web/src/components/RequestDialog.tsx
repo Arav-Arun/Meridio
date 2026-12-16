@@ -31,7 +31,7 @@ export function RequestNote({ folder: { id, name, role, owner, until }, answered
   const { data: from } = useLoad(asked ? null : `person:${owner}`, () => drive.findPerson(owner));
   if (!asked) {
     return (
-      <div className="rounded-2xl bg-action-soft px-5 py-4">
+      <div className="bg-action-soft px-5 py-4">
         <p className="font-semibold">{from?.name ?? "Somebody"} asked you for {name}</p>
         <p className="mt-1 text-sm text-ink/75">{role === "viewer" ? "You can only look at it." : `Upload it here${until === null ? "" : ` by ${formatDate(until)}`}. It’s encrypted on this device before it goes anywhere.`}</p>
       </div>
@@ -39,9 +39,9 @@ export function RequestNote({ folder: { id, name, role, owner, until }, answered
   }
   const waitingFor = access?.members.filter(({ state }) => state !== "ended") ?? [];
   if (answered || !access) return <ErrorNote error={error} />;
-  if (waitingFor.length === 0) return <p className="rounded-2xl bg-action-soft px-5 py-4 text-sm">Nobody can add files here any more. Share it with them again to give them more time.</p>;
+  if (waitingFor.length === 0) return <p className="bg-action-soft px-5 py-4 text-sm">Nobody can add files here any more. Share it with them again to give them more time.</p>;
   return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-action-soft px-5 py-4">
+    <div className="flex flex-col gap-4 bg-action-soft px-5 py-4">
       <div>
         <p className="font-semibold">Waiting for {waitingFor.map(({ label }) => label).join(", ")}</p>
         <p className="mt-1 text-sm text-ink/75">They see this under Shared with me. You can also send them the link. It opens only for them.</p>

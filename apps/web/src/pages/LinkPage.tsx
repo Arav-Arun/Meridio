@@ -51,7 +51,7 @@ function OpenedFile({ file, open }: { file: LinkFile; open: boolean }) {
     if (open) void run(load);
   }, []);
   return (
-    <section className="surface flex flex-col gap-4 rounded-2xl p-4">
+    <section className="surface flex flex-col gap-4 p-4">
       <div className="flex items-center gap-3">
         <FileIcon type={file.type} name={file.name} />
         <span className="min-w-0 flex-1"><strong className="block truncate font-semibold">{file.name}</strong><span className="block truncate text-sm text-muted">{file.path.length > 0 && `${file.path.join(" / ")}, `}{formatBytes(file.size)}</span></span>

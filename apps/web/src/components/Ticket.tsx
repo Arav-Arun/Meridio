@@ -33,7 +33,7 @@ export function Ticket({ address, title, subtitle, role, until, state = "active"
       </div>
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-3 pl-4 pr-3">
         <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate font-semibold">{href ? <Link href={href} className="after:absolute after:inset-0 after:rounded-[14px]">{title}</Link> : title}</p>
+          <p className="truncate font-semibold">{href ? <Link href={href} className="after:absolute after:inset-0">{title}</Link> : title}</p>
           {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
         </div>
         <div className="flex items-center justify-between gap-3 max-sm:grow">

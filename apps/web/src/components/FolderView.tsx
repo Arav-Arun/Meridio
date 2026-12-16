@@ -111,7 +111,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
       }}
     >
       {draggingFiles && (
-        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-action bg-action-soft/95 text-lg font-semibold text-action">
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center border-2 border-dashed border-action bg-action-soft/95 text-lg font-semibold text-action">
           Drop files to upload
         </div>
       )}
@@ -133,7 +133,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
           {writes && isHome && <Button onClick={() => setDialog(<NewFolderDialog parent={folder} onMade={(made) => go(`/drive/${made.id}`)} onClose={close} />)}><FolderPlus {...icon} />New folder</Button>}
           {isHome && <Button onClick={() => setDialog(<RequestDialog onMade={(made) => go(`/drive/${made.id}`)} onClose={close} />)}><Inbox {...icon} />Ask for a file</Button>}
           {!isHome && (
-            <Menu label="More for this folder" icon={<MoreHorizontal size={19} aria-hidden />} className="flex min-h-10 items-center rounded-[10px] border border-line bg-card px-3 hover:bg-paper">
+            <Menu label="More for this folder" icon={<MoreHorizontal size={19} aria-hidden />} className="flex min-h-10 items-center border border-ink bg-card px-3 hover:bg-paper">
               {writes && <MenuItem icon={<FolderPlus {...icon} />} onClick={() => setDialog(<NewFolderDialog parent={folder} onMade={(made) => go(`/drive/${made.id}`)} onClose={close} />)}>New folder</MenuItem>}
               {!isTeam && <MenuItem icon={<Users {...icon} />} onClick={access}>Who can open it</MenuItem>}
               <MenuItem icon={<History {...icon} />} onClick={() => setDialog(<HistoryDialog id={id} name={name} onClose={close} />)}>History</MenuItem>

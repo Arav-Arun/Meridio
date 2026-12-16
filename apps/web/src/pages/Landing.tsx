@@ -49,9 +49,9 @@ export function Landing() {
         <section className="flex min-h-[max(100svh,52rem)] flex-col items-center bg-[#b7aaee] bg-[url(/hero.avif)] bg-cover bg-bottom bg-no-repeat max-sm:bg-[length:auto_32rem] px-5 pt-[clamp(5.75rem,11.5vh,9rem)] text-center">
           <h1 className="max-w-4xl text-[clamp(2.75rem,min(7vw,9vh),5.5rem)] font-bold leading-[0.98] tracking-[-0.055em] text-balance">The private drive you can just talk to</h1>
           <p className="mt-6 max-w-xl text-lg text-ink/80 text-balance">Your device encrypts your files. Choose who can open them and for how long. Stellar keeps track of the rules.</p>
-          <div className="mt-8 flex w-full max-w-2xl items-center gap-3 rounded-[20px] bg-white p-2 shadow-[0_10px_40px_rgb(74_52_150/0.18)] max-sm:flex-col max-sm:items-stretch">
+          <div className="mt-8 flex w-full max-w-2xl items-center gap-3 bg-white border border-ink p-2 max-sm:flex-col max-sm:items-stretch">
             <TypedCommand />
-            <Link href={start.href} className={buttonClass("primary", "min-h-12 shrink-0 rounded-[13px] px-6 text-[15px]")}>{start.label}</Link>
+            <Link href={start.href} className={buttonClass("primary", "min-h-12 shrink-0 px-6 text-[15px]")}>{start.label}</Link>
           </div>
         </section>
 
@@ -86,7 +86,7 @@ export function Landing() {
         </div>
         <section className="landing-close">
           <h2>Ready to share your first folder?</h2>
-          <Link href={start.href} className={buttonClass("primary", "mt-7 min-h-13 gap-4 rounded-xl px-6 text-base")}>
+          <Link href={start.href} className={buttonClass("primary", "mt-7 min-h-13 gap-4 px-6 text-base")}>
             {start.label} <ArrowUpRight size={19} aria-hidden />
           </Link>
         </section>
@@ -188,7 +188,7 @@ function SharingExample() {
         <span className="inline-flex items-center gap-2"><Clock3 size={17} aria-hidden />Access for</span>
         <Options label="Example duration" values={["1 hour", "1 day", "1 week"]} choice={duration} select={setDuration} />
       </div>
-      <p className="rounded-lg bg-action-soft px-4 py-3 text-[15px] text-action" aria-live="polite">
+      <p className="bg-action-soft px-4 py-3 text-[15px] text-action" aria-live="polite">
         Rahul can {role === "Viewer" ? "read files" : "read and edit files"} for {duration}.
       </p>
     </figure>
@@ -252,29 +252,32 @@ function Technology() {
 }
 
 const SCREENSHOTS = [
-  ["share", "Share a file", "The Share dialog with a recipient, access role, and end date"],
-  ["assistant", "Review an assistant action", "The command bar with a sharing plan waiting for approval"],
-  ["access", "See who has access", "The access panel showing people, roles, and expiry dates"],
-  ["buy", "Buy access with USDC", "The checkout page for a file priced at 2 test USDC"],
+  ["drive", "Your drive", "Folders, files, and a reminder before somebody’s access ends."],
+  ["share", "Share with a person, a team or a link", "Choose what they can do and when it ends."],
+  ["assistant", "Agree to what the assistant does", "It shows its plan, and what its key can’t do."],
+  ["access", "See who can open what", "End it early or give them another week."],
+  ["request", "Ask for a file", "They add it from a link, encrypted before it leaves their device."],
+  ["history", "Check a copy", "Find out which version you were sent."],
+  ["team", "Share with a team", "People who join or leave get or lose its folders."],
+  ["sell", "Sell a folder", "Split the price with whoever helped."],
+  ["buy", "Buy with USDC", "Payment and access happen in one step on Stellar."],
 ] as const;
 
-function Screenshots() {
-  return (
-    <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
-      <h2 id="screenshots-heading">Inside Meridio</h2>
-      <div className="landing-gallery-grid">
-        {SCREENSHOTS.map(([file, title, description]) => (
-          <figure key={file}>
-            <a href={`/screenshots/${file}.webp`} target="_blank" rel="noreferrer" aria-label={`View full screenshot of ${title.toLowerCase()}`}>
-              <img src={`/screenshots/${file}.webp`} alt={description} loading="lazy" decoding="async" />
-            </a>
-            <figcaption>{title}</figcaption>
-          </figure>
-        ))}
-      </div>
-    </section>
-  );
-}
+const Screenshots = () => (
+  <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
+    <h2 id="screenshots-heading">Inside Meridio</h2>
+    <div className="landing-gallery-grid">
+      {SCREENSHOTS.map(([file, title, detail]) => (
+        <figure key={file}>
+          <a href={`/screenshots/${file}.webp`} target="_blank" rel="noreferrer">
+            <img src={`/screenshots/${file}.webp`} alt={`Screenshot: ${title}`} loading="lazy" decoding="async" />
+          </a>
+          <figcaption><strong>{title}</strong>{detail}</figcaption>
+        </figure>
+      ))}
+    </div>
+  </section>
+);
 
 function Questions() {
   const [open, setOpen] = useState<number | null>(0);
@@ -303,8 +306,8 @@ const PlanPicture = () => (
     <p className="text-sm text-muted">Sample request</p>
     <p className="border-b border-line pb-4">Find my offer letter and share it with Rahul</p>
     <p className="text-xl font-semibold tracking-tight">Share with Rahul</p>
-    <p className="rounded-xl border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Offer letter.pdf</strong><span className="text-[13px] text-muted">File in Internships</span></p>
-    <p className="flex gap-2 rounded-xl bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" />The assistant’s key expires 10 minutes after approval.</p>
+    <p className="border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Offer letter.pdf</strong><span className="text-[13px] text-muted">File in Internships</span></p>
+    <p className="flex gap-2 bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" />The assistant’s key expires 10 minutes after approval.</p>
     <p className="text-right text-sm font-semibold text-action">Waiting for your approval</p>
   </div>
 );
@@ -327,7 +330,7 @@ function SalePicture() {
           </div>
         ))}
       </dl>
-      <div className="mt-5 flex h-2 overflow-hidden rounded-full bg-gold" aria-hidden><span className="w-[70%] bg-action" /></div>
+      <div className="mt-5 flex h-2 overflow-hidden bg-gold" aria-hidden><span className="w-[70%] bg-action" /></div>
     </figure>
   );
 }
@@ -347,7 +350,7 @@ const HistoryPicture = () => (
 function Happens({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
     <li className="grid grid-cols-[2.75rem_1fr] gap-5">
-      <span className="grid size-11 place-items-center rounded-full bg-gold text-lg font-bold" aria-hidden>{number}</span>
+      <span className="grid size-11 place-items-center bg-gold text-lg font-bold" aria-hidden>{number}</span>
       <div><h3 className="text-lg font-semibold tracking-tight">{title}</h3><p className="mt-1 leading-relaxed text-muted">{children}</p></div>
     </li>
   );

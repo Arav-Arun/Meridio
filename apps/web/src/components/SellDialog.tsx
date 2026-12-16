@@ -84,14 +84,14 @@ function SellForm({ place, name, onClose, onMade }: Props & { onMade: (id: strin
       <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Buyers can open it for</span><Picker label="How long it lasts" value={days} options={DAYS as readonly (readonly [number, string])[]} onPick={setDays} /></div>
       <Field label="Public title"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} /></Field>
       <Field label="Public description" hint="Anyone with the sale link can see the title and description. Change the title to keep the original name private."><textarea className={inputClass} rows={2} value={about} onChange={(event) => setAbout(event.target.value)} maxLength={300} /></Field>
-      <p className="rounded-xl bg-ticket p-3 text-sm">So that buyers can get in while you’re offline, any two of the three key services together can open this from now on. With one seller, Meridio’s shop gets access too and sends the files to AI agents that buy them. It’s in the list of people, and you can remove it.</p>
+      <p className="bg-ticket p-3 text-sm">So that buyers can get in while you’re offline, any two of the three key services together can open this from now on. With one seller, Meridio’s shop gets access too and sends the files to AI agents that buy them. It’s in the list of people, and you can remove it.</p>
       <div className="flex flex-col gap-2 text-sm">
         <span className="font-medium">Split the money</span>
         {others.map((other, i) => (
           <div key={i} className="flex items-center gap-2">
             <input className={inputClass} value={other.name} onChange={(event) => change(i, { name: event.target.value.trim().toLowerCase() })} placeholder="Their name" aria-label="Name" autoCapitalize="none" />
             <input className={`${inputClass} max-w-20`} value={other.percent} onChange={(event) => change(i, { percent: event.target.value })} inputMode="decimal" aria-label="Percent" />%
-            <button type="button" aria-label="Remove" className="rounded-lg p-2 text-muted hover:bg-paper" onClick={() => setOthers((all) => all.filter((_, at) => at !== i))}><X size={16} aria-hidden /></button>
+            <button type="button" aria-label="Remove" className="p-2 text-muted hover:bg-paper" onClick={() => setOthers((all) => all.filter((_, at) => at !== i))}><X size={16} aria-hidden /></button>
           </div>
         ))}
         <p role="status" className="text-[13px] text-muted">{!amount ? "Enter a positive price such as 2.50." : !split ? "Use up to two decimal places. Keep the total below 100% and give each person at least one token unit." : `You get ${split.percent}% (${formatAmount(split.seller)} ${tokenName(token)}) per sale. Stellar pays everyone together.`}</p>

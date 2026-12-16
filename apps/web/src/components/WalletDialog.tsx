@@ -5,7 +5,7 @@ import type { Connected } from "../lib/wallets/index.ts";
 import { connectStellar, hasStellarWallet, STELLAR_WALLET } from "../lib/wallets/stellar.ts";
 import { Dialog } from "./ui.tsx";
 
-const ROW = "flex w-full items-center gap-3.5 rounded-xl border border-line px-4 py-3 text-left hover:border-action hover:bg-action-soft";
+const ROW = "flex w-full items-center gap-3.5 border border-ink px-4 py-3 text-left hover:border-action hover:bg-action-soft";
 const DETECTED = "In this browser";
 
 /** Every wallet this browser has, and where to get the two most people use. */
@@ -20,7 +20,7 @@ export function WalletDialog({ onPick, onClose }: { onPick: (connect: () => Prom
     <Dialog title="Connect a wallet" onClose={onClose}>
       <ul className="grid gap-2">
         {ethereum.map((wallet) => (
-          <Choice key={wallet.info.rdns} icon={<img src={wallet.info.icon} alt="" className="size-7 rounded-md" />} name={wallet.info.name} about={DETECTED} onPick={() => onPick(() => connectEthereum(wallet))} />
+          <Choice key={wallet.info.rdns} icon={<img src={wallet.info.icon} alt="" className="size-7" />} name={wallet.info.name} about={DETECTED} onPick={() => onPick(() => connectEthereum(wallet))} />
         ))}
         {!ethereum.some((wallet) => wallet.info.rdns === METAMASK) && <Missing name="MetaMask" href="https://metamask.com/download" />}
         {stellar ? <Choice icon={<StellarIcon />} name={STELLAR_WALLET} about={DETECTED} onPick={() => onPick(connectStellar)} /> : <Missing name={STELLAR_WALLET} href="https://varialwallet.com/" />}

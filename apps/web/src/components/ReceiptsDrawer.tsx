@@ -11,11 +11,11 @@ export function ReceiptsDrawer({ onClose }: { onClose: () => void }) {
   useEffect(() => ref.current?.showModal(), []);
   return (
     <dialog ref={ref} onClose={onClose} onClick={(event) => event.target === ref.current && onClose()} aria-label="Activity"
-      className="mt-0 mr-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-line bg-card p-0 text-ink">
+      className="mt-0 mr-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-ink bg-card p-0 text-ink">
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-muted hover:bg-ink/5" aria-label="Close"><X size={18} aria-hidden /></button>
+          <button type="button" onClick={onClose} className="p-1.5 text-muted hover:bg-ink/5" aria-label="Close"><X size={18} aria-hidden /></button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {receipts.length === 0 && <p className="text-sm text-muted">Nothing yet. Everything you do shows up here, with a link to check it on Stellar. Meridio pays every network fee.</p>}

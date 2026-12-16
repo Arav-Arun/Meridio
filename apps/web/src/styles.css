@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
-/* Stellar's gold does the work, its lilac marks what is selected, and everything else stays quiet. */
+/* Square corners, flat color and one dark line around every box. Stellar's gold does the work, its lilac marks what is selected. */
 @theme {
   --color-paper: #f7f6fb;
   --color-card: #ffffff;
   --color-ink: #1d1a2b;
   --color-muted: #625e73;
   --color-line: #e4e1ed;
+  --color-lilac: #cfc6f4;
   --color-gold: #fdda24;
   --color-gold-deep: #f2c900;
   --color-action: #5a43c4;
   --color-action-soft: #eeeafc;
   --color-ticket: #fffbe6;
-  --color-ticket-edge: #ecdc9a;
+  --color-ticket-edge: #c9ae3c;
   --color-stamp: #6b5600;
   --color-private: #17694a;
   --color-private-soft: #e4f5ed;
@@ -38,8 +39,7 @@
     outline-offset: 2px;
   }
   dialog::backdrop {
-    background: rgb(29 26 43 / 0.4);
-    backdrop-filter: blur(4px);
+    background: rgb(207 198 244 / 0.8);
   }
   /* Scrollbars inside dialogs and drawers: thin, no track or arrows, and only a faint thumb while you're over a box
      that actually scrolls (overflow: auto already hides it when everything fits). */
@@ -56,26 +56,24 @@
 
 @layer components {
   .btn-action, .btn-secondary, .btn-danger {
-    border: 1px solid transparent;
-    transition: background-color 150ms, border-color 150ms;
+    border: 1px solid var(--color-ink);
+    transition: background-color 150ms, color 150ms;
   }
   .btn-action {
     background: var(--color-gold);
-    border-color: var(--color-gold-deep);
     color: var(--color-ink);
   }
   .btn-secondary {
     background: var(--color-card);
-    border-color: var(--color-line);
     color: var(--color-ink);
   }
   .btn-danger { background: var(--color-danger); color: white; }
   .btn-action:not(:disabled):hover { background: var(--color-gold-deep); }
-  .btn-secondary:not(:disabled):hover { border-color: #c5bee0; background: #faf9fe; }
+  .btn-secondary:not(:disabled):hover { background: var(--color-ink); color: white; }
   .btn-danger:not(:disabled):hover { background: #8a1d15; }
   .surface {
     background: var(--color-card);
-    border: 1px solid var(--color-line);
+    border: 1px solid var(--color-ink);
   }
   .workspace h1 {
     font-size: clamp(1.75rem, 2.8vw, 2.25rem);
@@ -91,7 +89,6 @@
     position: relative;
     background: var(--color-ticket);
     border: 1px solid var(--color-ticket-edge);
-    border-radius: 14px;
     -webkit-mask:
       radial-gradient(circle 7px at var(--stub) 0, #0000 98%, #000) top / 100% 51% no-repeat,
       radial-gradient(circle 7px at var(--stub) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;

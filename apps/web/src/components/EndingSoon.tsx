@@ -42,7 +42,7 @@ export function EndingSoon() {
     setGone(next);
   };
   return (
-    <section aria-label="Ending soon" className="rounded-xl border border-ticket-edge bg-ticket">
+    <section aria-label="Ending soon" className="border border-ticket-edge bg-ticket">
       <h2 className="flex items-center gap-2 px-4 pt-3.5 text-sm font-semibold sm:px-5"><CalendarClock size={17} className="text-stamp" aria-hidden />Ending soon</h2>
       <ul>{ending.map((item) => <Row key={item.key} item={item} onLetEnd={() => letEnd(item.key)} />)}</ul>
     </section>

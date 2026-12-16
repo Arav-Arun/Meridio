@@ -16,7 +16,7 @@ export function Start() {
   if (me?.name) return <Redirect to={afterSignIn(next)} replace />;
   return (
     <div className="grid min-h-dvh bg-card lg:grid-cols-[1.05fr_1fr]">
-      <aside className="relative m-4 hidden overflow-hidden rounded-2xl bg-[url(/start.avif)] bg-cover bg-bottom lg:block">
+      <aside className="relative m-4 hidden overflow-hidden bg-[url(/start.avif)] bg-cover bg-bottom lg:block">
         <p className="absolute inset-x-0 top-[16%] px-10 text-center text-[clamp(36px,4vw,64px)] font-bold leading-[1.02] tracking-[-0.05em]">Your files.<br />Your rules.</p>
       </aside>
       <main className="mx-auto flex w-full max-w-[480px] flex-col justify-center px-6 py-10">

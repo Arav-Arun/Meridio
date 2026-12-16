@@ -73,7 +73,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
       {members.length === 0 && !sale && !nextOwner && fromAbove.length === 0 && <p className="text-sm text-muted">Nobody else, so far.</p>}
       {(removable.length > 1 || nextOwner) && owns && !removing && <Button variant="quiet" className="self-start text-danger" onClick={() => setRemoving("everyone")}>Remove everyone</Button>}
       {removing && (
-        <div className="flex flex-col gap-3 rounded-xl border border-line bg-paper p-4 text-sm">
+        <div className="flex flex-col gap-3 border border-ink bg-paper p-4 text-sm">
           <p>
             <strong className="font-semibold">Remove {removing === "everyone" ? "everyone" : removing.label}?</strong> The key changes at once, so they can’t open anything new here or load it again.
             Copies they already saved stay with them.

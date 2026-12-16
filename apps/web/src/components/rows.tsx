@@ -6,7 +6,7 @@ import { formatAgo, formatBytes, formatDate, formatUntil } from "../lib/format.t
 import { ROLE } from "../lib/words.ts";
 import { Menu } from "./ui.tsx";
 
-const tile = "shrink-0 rounded-lg bg-action-soft p-2 text-action";
+const tile = "shrink-0 bg-action-soft p-2 text-action";
 
 export function FileIcon({ type, name }: { type: string; name: string }) {
   const Icon = type.startsWith("image/") ? FileImage
@@ -27,7 +27,7 @@ const row = "flex min-h-17 items-center gap-3 border-b border-line px-4 py-3 las
 export function FolderRows({ folders }: { folders: Folder[] }) {
   if (folders.length === 0) return null;
   return (
-    <ul className="surface rounded-xl">
+    <ul className="surface">
       {folders.map(({ id, name, kind, role, until }) => (
         <li key={id}>
           <Link href={`/drive/${id}`} className={row}>
@@ -59,7 +59,7 @@ interface FileRowsProps {
 export function FileRows({ files, selected, onSelect, canSelect = () => true, onOpen, onShare, menu }: FileRowsProps) {
   if (files.length === 0) return null;
   return (
-    <ul className="surface rounded-xl">
+    <ul className="surface">
       {files.map((file) => (
         <li key={file.id} className={row}>
           {onSelect && (
@@ -78,11 +78,11 @@ export function FileRows({ files, selected, onSelect, canSelect = () => true, on
           </button>
           <div className="flex shrink-0 items-center">
             {onShare && (
-              <button type="button" onClick={() => onShare(file)} aria-label={`Share ${file.name}`} title="Share" className="rounded-xl p-2 text-muted hover:bg-line/60 hover:text-ink">
+              <button type="button" onClick={() => onShare(file)} aria-label={`Share ${file.name}`} title="Share" className="p-2 text-muted hover:bg-line/60 hover:text-ink">
                 <Share2 size={18} aria-hidden />
               </button>
             )}
-            <Menu label={`More for ${file.name}`} icon={<MoreHorizontal size={19} aria-hidden />} className="rounded-xl p-2 text-muted hover:bg-line/60">
+            <Menu label={`More for ${file.name}`} icon={<MoreHorizontal size={19} aria-hidden />} className="p-2 text-muted hover:bg-line/60">
               {menu(file)}
             </Menu>
           </div>

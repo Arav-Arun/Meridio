@@ -22,7 +22,7 @@ export function Settings() {
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <h1>Settings</h1>
-      <dl className="surface rounded-xl">
+      <dl className="surface">
         <Row label="Your name">{me.name}</Row>
         <Row label="Signed in with">{SIGNS_WITH[me.owner]}</Row>
         <Row label="Your Stellar smart account">
@@ -56,7 +56,7 @@ function Backup() {
   const { busy, error, run } = useAction();
   const [key, setKey] = useState<string>();
   return (
-    <section aria-labelledby="backup" className="surface grid gap-4 rounded-xl p-5">
+    <section aria-labelledby="backup" className="surface grid gap-4 p-5">
       <h2 id="backup" className="text-xl font-semibold">Keep your own copy</h2>
       <p className="text-sm text-muted">The backup holds everything in My drive, still encrypted. With it and your recovery key, you can open your files even if Meridio is gone. Files that others share with you aren’t in it.</p>
       <ButtonPair>
@@ -64,7 +64,7 @@ function Backup() {
         {!key && <Button onClick={() => setKey(drive.recoveryKey())}>Show recovery key</Button>}
       </ButtonPair>
       {key && (
-        <div className="grid gap-2 rounded-xl bg-ticket p-3 text-sm">
+        <div className="grid gap-2 bg-ticket p-3 text-sm">
           <CopyLink url={key} label="Recovery key" />
           <p>Keep this somewhere safe, away from the backup. Anyone who has it can open your files, and it can’t be changed. Nobody from Meridio will ever ask you for it.</p>
           <Button className="w-fit" onClick={() => setKey(undefined)}>Hide</Button>
@@ -80,7 +80,7 @@ function Devices({ account }: { account: string }) {
   const { data, error } = useLoad(`devices:${account}`, drive.devices);
   const action = useAction();
   return (
-    <section aria-labelledby="devices" className="surface grid gap-4 rounded-xl p-5">
+    <section aria-labelledby="devices" className="surface grid gap-4 p-5">
       <h2 id="devices" className="text-xl font-semibold">Device keys</h2>
       <p className="text-sm text-muted">Revoke a device to stop it signing drive actions. Revocation cannot erase files or keys the device already saved. Eight devices can be signed in at once. After that, a new one replaces the one that would end first.</p>
       {error ? <Button className="w-fit" onClick={changed}>Retry device list</Button> : data ? (

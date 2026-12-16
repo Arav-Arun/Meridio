@@ -65,7 +65,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
           <div role="tablist" aria-label="Share with" className="grid grid-cols-3 gap-2">
             {TABS.map(([value, label, Icon]) => (
               <button key={value} type="button" role="tab" aria-selected={to === value} onClick={() => setTo(value)}
-                className={cx("flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold", to === value ? "border-action bg-action-soft text-action" : "border-line text-muted hover:text-ink")}>
+                className={cx("flex items-center justify-center gap-2 border border-ink px-3 py-2.5 text-sm font-semibold", to === value ? "bg-ink text-white" : "text-muted hover:text-ink")}>
                 <Icon size={17} aria-hidden />{label}
               </button>
             ))}

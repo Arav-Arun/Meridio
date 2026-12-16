@@ -35,7 +35,7 @@ export function HistoryDialog({ id, name, onClose }: { id: string; name: string;
               <strong className="font-semibold">{by.name ?? shortAddress(by.account)}</strong> {describe(action, data.nameOf)}
               <span className="block text-[13px] text-muted">{formatDate(at)}</span>
             </span>
-            <a href={explorer("tx", tx)} target="_blank" rel="noreferrer noopener" aria-label="See this on Stellar" title="See this on Stellar" className="rounded-lg p-2 text-muted hover:bg-paper hover:text-ink"><ExternalLink size={16} aria-hidden /></a>
+            <a href={explorer("tx", tx)} target="_blank" rel="noreferrer noopener" aria-label="See this on Stellar" title="See this on Stellar" className="p-2 text-muted hover:bg-paper hover:text-ink"><ExternalLink size={16} aria-hidden /></a>
           </li>
         ))}
       </ol>

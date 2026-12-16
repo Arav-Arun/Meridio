@@ -50,7 +50,7 @@ export function CommandBar() {
   }, []);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="flex min-h-11 w-full max-w-xl items-center gap-2.5 rounded-xl border border-line bg-paper px-3.5 text-left text-sm text-muted hover:border-action">
+      <button type="button" onClick={() => setOpen(true)} className="flex min-h-11 w-full max-w-xl items-center gap-2.5 border border-ink bg-paper px-3.5 text-left text-sm text-muted hover:border-action">
         <Search size={17} aria-hidden /><span className="min-w-0 flex-1 truncate">Search, or tell Meridio what to do</span><Mic size={17} aria-hidden />
       </button>
       {open && <CommandDialog onClose={() => setOpen(false)} />}
@@ -116,7 +116,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <dialog ref={dialog} onClose={onClose} onClick={(event) => event.target === dialog.current && onClose()} aria-label="Search and commands"
-      className="mx-auto mt-[min(12vh,7rem)] mb-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-2xl border border-line bg-card p-0 text-ink">
+      className="mx-auto mt-[min(12vh,7rem)] mb-auto w-[calc(100%-1.5rem)] max-w-2xl border border-ink bg-card p-0 text-ink">
       <form onSubmit={(event: FormEvent) => (event.preventDefault(), text.trim() && ask(text))} className="flex items-center gap-2 border-b border-line py-2 pl-5 pr-2.5">
         {busy ? <LoaderCircle size={19} className="shrink-0 animate-spin text-action" aria-label="Working" /> : <Search size={19} className="shrink-0 text-muted" aria-hidden />}
         <input ref={box} autoFocus value={text} onChange={(event) => (setText(event.target.value), setStage(undefined))} placeholder="Share my project folder with the team until Friday" aria-label="Search, or tell Meridio what to do"
@@ -128,7 +128,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
         {!stage && !text && (
           <div className="flex flex-col gap-1">
             {suggestions(branches ?? [], here).map((example) => (
-              <button key={example} type="button" onClick={() => (example.endsWith(" ") ? (setText(example), box.current?.focus()) : ask(example))} className="rounded-lg px-3 py-2.5 text-left text-[15px] hover:bg-action-soft">
+              <button key={example} type="button" onClick={() => (example.endsWith(" ") ? (setText(example), box.current?.focus()) : ask(example))} className="px-3 py-2.5 text-left text-[15px] hover:bg-action-soft">
                 {example.trimEnd()}{example.endsWith(" ") && "…"}
               </button>
             ))}
@@ -161,7 +161,7 @@ function Hits({ hits, onOpen }: { hits: Hit[]; onOpen: (entry: Entry) => void })
     <ul className="flex flex-col">
       {hits.map(({ entry, quote }) => (
         <li key={entry.key}>
-          <button type="button" onClick={() => onOpen(entry)} className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left hover:bg-action-soft">
+          <button type="button" onClick={() => onOpen(entry)} className="flex w-full items-center gap-3 px-2.5 py-2.5 text-left hover:bg-action-soft">
             {entry.file ? <FileIcon type={entry.file.type} name={entry.name} /> : <KindIcon kind={entry.folder.kind} />}
             <span className="min-w-0">
               <strong className="block truncate font-semibold">{entry.name}</strong>
@@ -195,7 +195,7 @@ function PlanView({ plan, busy, onOpen, onFile, onAnswer, onAsk, onAgree, onCanc
       return (
         <div className="flex flex-col gap-1">
           <p className="px-3 pb-1 text-[15px]">{plan.text}</p>
-          {plan.examples.map((example) => <button key={example} type="button" onClick={() => onAsk(example)} className="rounded-lg px-3 py-2.5 text-left text-[15px] hover:bg-action-soft">{example}</button>)}
+          {plan.examples.map((example) => <button key={example} type="button" onClick={() => onAsk(example)} className="px-3 py-2.5 text-left text-[15px] hover:bg-action-soft">{example}</button>)}
         </div>
       );
     case "check":
@@ -238,7 +238,7 @@ function Question({ plan, onAnswer }: { plan: Extract<Plan, { kind: "ask" }>; on
       <div className="flex flex-wrap gap-2">{plan.choices.map((choice) => <Button key={choice} onClick={() => onAnswer(plan.answer(choice))}>{choice}</Button>)}</div>
       {plan.typed && (
         <div className="flex gap-2">
-          <input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={plan.question} placeholder={plan.typed} autoCapitalize="none" className="min-w-0 flex-1 rounded-[10px] border border-line px-3.5 py-2 text-sm" />
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={plan.question} placeholder={plan.typed} autoCapitalize="none" className="min-w-0 flex-1 border border-ink px-3.5 py-2 text-sm" />
           <Button type="submit" variant="primary" disabled={!typed.trim()}>Continue</Button>
         </div>
       )}
@@ -258,14 +258,14 @@ function ConfirmView({ plan, busy, onAgree, onCancel }: { plan: Confirm; busy: b
       <fieldset className="flex flex-col gap-1.5" disabled={busy}>
         <legend className="sr-only">{only ? "Which one" : "Which ones"}</legend>
         {plan.options.map(({ id, label, detail }) => (
-          <label key={id} className={cx("flex items-center gap-3 rounded-xl border px-3.5 py-2.5", chosen.includes(id) ? "border-action bg-action-soft" : "border-line hover:bg-paper")}>
+          <label key={id} className={cx("flex items-center gap-3 border border-ink px-3.5 py-2.5", chosen.includes(id) ? "bg-action-soft" : "hover:bg-paper")}>
             <input type={only ? "radio" : "checkbox"} name="target" checked={chosen.includes(id)} onChange={() => toggle(id)} className="size-4 accent-action" />
             <span className="min-w-0"><strong className="block truncate font-semibold">{label}</strong><span className="block text-[13px] text-muted">{detail}</span></span>
           </label>
         ))}
       </fieldset>
       {plan.notes.map((note) => <p key={note} className="text-sm">{note}</p>)}
-      {plan.limits && <p className="flex gap-2 rounded-xl bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" aria-hidden />The assistant can only {plan.limits}. Stellar blocks anything else.</p>}
+      {plan.limits && <p className="flex gap-2 bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" aria-hidden />The assistant can only {plan.limits}. Stellar blocks anything else.</p>}
       <div className="flex items-center justify-end gap-2">
         <span role="status" className="mr-auto text-sm text-muted">{busy && (receipts[0]?.steps.at(-1)?.label ?? "Asking Stellar")}</span>
         <Button variant="quiet" onClick={onCancel} disabled={busy}>Cancel</Button>
@@ -292,7 +292,7 @@ function VoiceButton({ onWords }: { onWords: (words: string) => void }) {
     <span className="flex shrink-0 items-center gap-2">
       <span role="status" className="max-w-40 text-right text-[13px] text-muted">{status}</span>
       <button type="button" onClick={recording ? recording.stop : listen} disabled={busy && !recording} aria-label={recording ? "Stop listening" : "Speak"} title={recording ? "Stop listening" : "Speak"}
-        className={cx("grid size-11 place-items-center rounded-xl", recording ? "animate-pulse bg-gold text-ink" : "text-muted hover:bg-paper hover:text-ink")}>
+        className={cx("grid size-11 place-items-center", recording ? "animate-pulse bg-gold text-ink" : "text-muted hover:bg-paper hover:text-ink")}>
         {recording ? <Square size={16} aria-hidden /> : busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden /> : <Mic size={19} aria-hidden />}
       </button>
     </span>

@@ -38,7 +38,7 @@ function CheckCopy({ file }: { file: FileEntry }) {
   const [answer, setAnswer] = useState<FileEntry | null>();
   const { busy, error, run } = useAction();
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-paper p-4 text-sm">
+    <div className="flex flex-col gap-2 bg-paper p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>Got a copy from somewhere else?</span>
         <Button busy={busy} onClick={() => picker.current?.click()}><FileCheck2 size={16} aria-hidden />Check a copy</Button>

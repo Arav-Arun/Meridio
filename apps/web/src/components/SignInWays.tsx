@@ -23,7 +23,7 @@ export function SignInWays({ account }: { account: string }) {
     void connecting.run(async () => setAdding(await start()));
   };
   return (
-    <section aria-labelledby="ways" className="surface grid gap-4 rounded-xl p-5">
+    <section aria-labelledby="ways" className="surface grid gap-4 p-5">
       <h2 id="ways" className="text-xl font-semibold">Ways to sign in</h2>
       <p className="text-sm text-muted">Any of these opens your drive. Link a second one, so that losing a phone or a wallet doesn’t lock you out.</p>
       {error ? <Button className="w-fit" onClick={changed}>Retry</Button> : data ? (

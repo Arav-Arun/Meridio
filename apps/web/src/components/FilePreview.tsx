@@ -50,11 +50,11 @@ export function Content({ blob, name, type }: { blob: Blob; name: string; type: 
 
   if (!url) return null;
   if (isText(type)) {
-    return <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap rounded-xl border border-line bg-paper p-4 text-sm">{text}{blob.size > TEXT_LIMIT && "\n…"}</pre>;
+    return <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap border border-ink bg-paper p-4 text-sm">{text}{blob.size > TEXT_LIMIT && "\n…"}</pre>;
   }
-  if (type === "application/pdf") return <iframe src={url} title={name} className="h-[68vh] w-full rounded-xl border border-line" />;
-  if (!isMedia(type)) return <p className="rounded-xl bg-paper p-6 text-center text-sm text-muted">There’s no preview for this kind of file. Download it to open it.</p>;
-  if (type.startsWith("video/")) return <video src={url} controls className="max-h-[68vh] w-full rounded-xl bg-ink" />;
+  if (type === "application/pdf") return <iframe src={url} title={name} className="h-[68vh] w-full border border-ink" />;
+  if (!isMedia(type)) return <p className="bg-paper p-6 text-center text-sm text-muted">There’s no preview for this kind of file. Download it to open it.</p>;
+  if (type.startsWith("video/")) return <video src={url} controls className="max-h-[68vh] w-full bg-ink" />;
   if (type.startsWith("audio/")) return <audio src={url} controls className="w-full" />;
-  return <img src={url} alt={name} className="mx-auto max-h-[68vh] rounded-xl object-contain" />;
+  return <img src={url} alt={name} className="mx-auto max-h-[68vh] object-contain" />;
 }
