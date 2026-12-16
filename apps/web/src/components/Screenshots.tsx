@@ -18,9 +18,7 @@ export function Screenshots() {
   return (
     <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
       <h2 id="screenshots-heading">Inside Meridio</h2>
-      <div className="landing-video">
-        <video src="/launch.mp4" poster="/launch.webp" width={1280} height={720} controls playsInline preload="none" aria-label="Meridio in two minutes, with captions" />
-      </div>
+      <LaunchVideo />
       <div className="landing-gallery-grid">
         {SCREENSHOTS.map(([file, title, detail]) => (
           <figure key={file}>
@@ -33,6 +31,20 @@ export function Screenshots() {
       </div>
       {open && <Enlarged {...open} onClose={() => setOpen(undefined)} />}
     </section>
+  );
+}
+
+/** The poster has a play button drawn in its centre, so the browser's own controls wait until it's playing. */
+function LaunchVideo() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  return (
+    <div className="landing-video">
+      <div>
+        <video ref={ref} src="/launch.mp4" poster="/launch.webp" width={1280} height={720} controls={started} onPlay={() => setStarted(true)} playsInline preload="none" aria-label="Meridio in two minutes, with captions" />
+        {!started && <button type="button" aria-label="Play the two-minute video" onClick={() => void ref.current!.play().then(() => ref.current!.focus())} />}
+      </div>
+    </div>
   );
 }
 

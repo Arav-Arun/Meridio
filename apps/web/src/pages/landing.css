@@ -210,8 +210,14 @@
 .uses-ticket span { display: block; font-size: .75rem; font-weight: 500; }
 .uses-ticket p:last-child { padding: 10px 14px; }
 .landing-gallery > h2 { padding: var(--inset); }
-.landing-video { padding: clamp(20px, 4vw, 56px) var(--inset); border-top: 1px solid var(--color-ink); background: var(--color-gold); }
-.landing-video video { display: block; width: 100%; max-width: 860px; height: auto; margin: auto; border: 1px solid var(--color-ink); }
+.landing-video {
+  padding: clamp(28px, 6vw, 88px) clamp(20px, 6vw, 88px);
+  border-top: 1px solid var(--color-ink);
+  background: repeating-conic-gradient(from -3deg, var(--color-gold) 0 6deg, #fff1a1 6deg 12deg);
+}
+.landing-video > div { position: relative; max-width: 860px; margin: auto; border: 1px solid var(--color-ink); }
+.landing-video video { display: block; width: 100%; height: auto; }
+.landing-video button { position: absolute; inset: 0; width: 100%; cursor: pointer; }
 .landing-gallery figure { grid-column: span 3; background: var(--color-card); }
 .landing-gallery figure button {
   display: block;
