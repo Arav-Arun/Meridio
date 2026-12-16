@@ -210,6 +210,8 @@
 .uses-ticket span { display: block; font-size: .75rem; font-weight: 500; }
 .uses-ticket p:last-child { padding: 10px 14px; }
 .landing-gallery > h2 { padding: var(--inset); }
+.landing-video { padding: clamp(20px, 4vw, 56px) var(--inset); border-top: 1px solid var(--color-ink); background: var(--color-gold); }
+.landing-video video { display: block; width: 100%; max-width: 860px; height: auto; margin: auto; border: 1px solid var(--color-ink); }
 .landing-gallery figure { grid-column: span 3; background: var(--color-card); }
 .landing-gallery figure button {
   display: block;

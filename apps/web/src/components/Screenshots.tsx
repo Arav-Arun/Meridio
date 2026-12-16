@@ -12,12 +12,15 @@ const SCREENSHOTS = [
   ["buy", "Buy with USDC", "Payment and access happen in one step on Stellar."],
 ] as const;
 
-/** Pictures of the app. One that's clicked grows out of its place in the page, and goes back there when it's closed. */
+/** The launch video, then pictures of the app. A picture that's clicked grows out of its place in the page, and goes back there when it's closed. */
 export function Screenshots() {
   const [open, setOpen] = useState<{ file: string; title: string; from: HTMLElement }>();
   return (
     <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
       <h2 id="screenshots-heading">Inside Meridio</h2>
+      <div className="landing-video">
+        <video src="/launch.mp4" poster="/launch.webp" width={1280} height={720} controls playsInline preload="none" aria-label="Meridio in two minutes, with captions" />
+      </div>
       <div className="landing-gallery-grid">
         {SCREENSHOTS.map(([file, title, detail]) => (
           <figure key={file}>
