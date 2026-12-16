@@ -4,7 +4,7 @@
 
 [![Watch Meridio in two minutes](apps/web/public/launch.webp)](https://meridioapp.xyz/launch.mp4)
 
-*Two minutes, with sound and captions. Everything in it was filmed on the live site.*
+*Two minutes, with sound and captions. The app in it was filmed on the live site, on test networks.*
 
 ## The idea
 
