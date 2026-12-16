@@ -2,9 +2,7 @@
 
 **The private drive you can just talk to.** Say *"share my flat application with @lena until Friday"*. Your device encrypts the files, a contract on Stellar lets Lena in, and on Friday her access ends by itself.
 
-[![Watch Meridio in two minutes](apps/web/public/launch.webp)](https://meridioapp.xyz/launch.mp4)
-
-*Two minutes, with sound and captions.*
+https://github.com/user-attachments/assets/71ccb88a-6424-4d3a-8a36-f6bea97b78f0
 
 ## The idea
 
