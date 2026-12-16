@@ -1,4 +1,4 @@
-# Build from the repository root with Docker Compose or Fly.
+# Build from the repository root.
 FROM node:26-slim
 RUN npm install --global pnpm@11.1.3
 WORKDIR /app

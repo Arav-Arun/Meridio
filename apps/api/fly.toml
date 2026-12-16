@@ -7,10 +7,8 @@ swap_size_mb = 512
   PORT = "8788"
   PUBLIC_URL = "https://meridio-api.fly.dev"
   DATA_DIR = "/data"
-  # Announcing one block takes about 5 seconds of a fast processor, and this machine gets a sixteenth of one.
-  IPFS_NETWORK = "off"
   IP_HEADER = "fly-client-ip"
-  WEB_ORIGINS = "https://meridioapp.xyz,https://www.meridioapp.xyz,https://meridio-kappa.vercel.app"
+  WEB_ORIGINS = "https://meridioapp.xyz,https://www.meridioapp.xyz"
 
 # Encrypted files and the list of what happened. Run one machine only: limits and live updates are in memory.
 [mounts]

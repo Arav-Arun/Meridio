@@ -4,6 +4,19 @@
   "installCommand": "npm install --global pnpm@11.1.3 && pnpm install --frozen-lockfile",
   "buildCommand": "pnpm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "meridio-kappa.vercel.app"
+        }
+      ],
+      "destination": "https://meridioapp.xyz/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/buy/:id",

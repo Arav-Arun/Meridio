@@ -7,12 +7,11 @@ import { CarReader } from "@ipld/car";
 import * as dagPb from "@ipld/dag-pb";
 import { type Bytes, sha256, toCid, utf8 } from "@meridio/core";
 import { type Archive, Copies, type Host } from "../src/copies.ts";
-import { startStorage } from "../src/storage.ts";
+import { openStorage } from "../src/storage.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "meridio-"));
-const storage = await startStorage(dir, false);
+const storage = await openStorage(dir);
 after(async () => {
-  await storage.stop();
   await rm(dir, { recursive: true });
 });
 

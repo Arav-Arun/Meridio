@@ -1,5 +1,0 @@
-{$API_HOST} {
-	reverse_proxy api:8788 {
-		header_up X-Real-IP {remote_host}
-	}
-}

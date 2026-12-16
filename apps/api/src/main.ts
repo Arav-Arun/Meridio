@@ -12,13 +12,13 @@ import { filecoin } from "./filecoin.ts";
 import { Indexer } from "./indexer.ts";
 import { Limits } from "./limits.ts";
 import { Relayer } from "./relayer.ts";
-import { startStorage } from "./storage.ts";
+import { openStorage } from "./storage.ts";
 import { IndexStore } from "./store.ts";
 import { AgentShop } from "./x402.ts";
 
 const { network } = config;
 const chain = new Chain(network);
-const blocks = await startStorage(config.dataDir, config.ipfsNetwork);
+const blocks = await openStorage(config.dataDir);
 const relayer = new Relayer(network, config.payerSecrets);
 const store = new IndexStore(config.dataDir, network.drive);
 const indexer = new Indexer(network, store);

@@ -9,5 +9,3 @@ test_snapshots/
 !.env.production
 .DS_Store
 .vercel/
-.claude/
-PLAN.md

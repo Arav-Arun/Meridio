@@ -24,8 +24,6 @@ export const config = {
   deployerSecret: required("DEPLOYER_SECRET"),
   /** The shop's own keys come from this. They open only what sellers let the shop into, so that programs can buy it. */
   shopKey: fromHex(required("SHOP_KEY"), 32),
-  /** Whether our IPFS node joins the public network and announces what it keeps. */
-  ipfsNetwork: env.IPFS_NETWORK !== "off",
   /** Who keeps the files on Filecoin, and the wallet that pays them. Without a key, only this server keeps them. */
   filecoin: env.FILECOIN_KEY ? ({ key: env.FILECOIN_KEY, network: env.FILECOIN_NETWORK ?? "calibration", providers: required("FILECOIN_PROVIDERS").split(",") } as FilecoinSettings) : undefined,
   /** The header your proxy puts the visitor's address in. Leave empty when nothing sits in front of this server. */

@@ -1,25 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterSignIn, otherSignIn } from "../src/lib/sign-in.ts";
+import { afterSignIn } from "../src/lib/sign-in.ts";
 import { splitPrice } from "../src/lib/split.ts";
 
-test("a buyer can return to the same offer on their original sign-in domain", () => {
-  const next = "/buy/" + "a".repeat(64);
-  for (const host of ["meridioapp.xyz", "meridio-kappa.vercel.app"]) {
-    const alternate = otherSignIn(host, next)!;
-    assert.equal(alternate.protocol, "https:");
-    assert.notEqual(alternate.hostname, host);
-    assert.equal(afterSignIn(alternate.searchParams.get("next")), next);
-  }
-  assert.equal(otherSignIn("localhost", next), null);
+test("a buyer comes back to the same sale after signing in", () => {
+  const sale = "/buy/" + "a".repeat(64);
+  assert.equal(afterSignIn(sale), sale);
+  assert.equal(afterSignIn("/shared"), "/shared");
 });
 
-test("sign-in never forwards share keys or unrecognised routes", () => {
-  for (const next of ["/l#secret", "/settings?secret", "/start", "//example.com", "/buy/short"]) {
-    assert.equal(afterSignIn(next), "/drive");
-    assert.equal(otherSignIn("meridioapp.xyz", next)?.searchParams.get("next"), "/drive");
-  }
-  assert.equal(afterSignIn("/shared"), "/shared");
+test("sign-in never forwards share keys or unknown pages", () => {
+  for (const next of [null, "/l#secret", "/settings?secret", "/start", "//example.com", "/buy/short"]) assert.equal(afterSignIn(next), "/drive");
 });
 
 test("the seller gets the last units after each collaborator's payment rounds down", () => {

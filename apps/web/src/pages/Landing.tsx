@@ -41,12 +41,12 @@ export function Landing() {
           <a href="#stellar" className="max-sm:hidden hover:underline">Why Stellar</a>
           <a href="#how" className="max-sm:hidden hover:underline">How it works</a>
           <a href="#questions" className="max-sm:hidden hover:underline">Questions</a>
-          <Link href={start.href} className={buttonClass("secondary")}>{me?.name ? start.label : "Sign in"}</Link>
+          <Link href={me?.name ? "/drive" : "/start?returning"} className={buttonClass("secondary")}>{me?.name ? start.label : "Sign in"}</Link>
         </nav>
       </header>
 
       <main>
-        <section className="flex min-h-[max(100svh,52rem)] flex-col items-center bg-[#b7aaee] bg-[url(/hero.webp)] bg-cover bg-bottom bg-no-repeat max-sm:bg-[length:auto_32rem] px-5 pt-[clamp(5.75rem,11.5vh,9rem)] text-center">
+        <section className="flex min-h-[max(100svh,52rem)] flex-col items-center bg-[#b7aaee] bg-[url(/hero.avif)] bg-cover bg-bottom bg-no-repeat max-sm:bg-[length:auto_32rem] px-5 pt-[clamp(5.75rem,11.5vh,9rem)] text-center">
           <h1 className="max-w-4xl text-[clamp(2.75rem,min(7vw,9vh),5.5rem)] font-bold leading-[0.98] tracking-[-0.055em] text-balance">The private drive you can just talk to</h1>
           <p className="mt-6 max-w-xl text-lg text-ink/80 text-balance">Your device encrypts your files. Choose who can open them and for how long. Stellar keeps track of the rules.</p>
           <div className="mt-8 flex w-full max-w-2xl items-center gap-3 rounded-[20px] bg-white p-2 shadow-[0_10px_40px_rgb(74_52_150/0.18)] max-sm:flex-col max-sm:items-stretch">
@@ -195,34 +195,43 @@ function SharingExample() {
   );
 }
 
-/** Each one is a ticket, because access here works like one: it says who gets in, and until when. */
-const UseCases = () => (
-  <section id="uses" className="landing-row landing-info">
-    <div className="landing-beside">
-      <Heading label="Use cases" title="For files people need" accent="only for a while" />
-      <p className="landing-copy">Some files have to leave your hands. Say who they’re for and when that ends. Every sentence here works in the app.</p>
-    </div>
-    <ul className="grid gap-4">
-      {USE_CASES.map(({ title, say, ends, then }) => (
-        <li key={title} className="ticket landing-use">
-          <p className="landing-stub"><span className="block text-xs font-medium">{ends[0]}</span>{ends[1]}</p>
-          <div>
-            <h3>{title}</h3>
-            <p className="landing-say"><Mic size={15} aria-hidden />{say}</p>
-            <p className="text-[15px] leading-relaxed text-muted">{then}</p>
+/** Picking a case shows what you would say, and the ticket that comes out of it. */
+function UseCases() {
+  const [chosen, setChosen] = useState(0);
+  const { say, ends, gets } = USE_CASES[chosen]!;
+  return (
+    <section id="uses" className="landing-uses">
+      <div>
+        <Heading label="Use cases" title="For files people need" accent="only for a while" />
+        <ul className="uses-list">
+          {USE_CASES.map(({ title, then }, index) => (
+            <li key={title}>
+              <button type="button" aria-expanded={index === chosen} onClick={() => setChosen(index)}>{title}</button>
+              <p hidden={index !== chosen}>{then}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="uses-scene">
+        {USE_CASES.map(({ picture }, index) => <img key={picture} src={`/uses/${picture}.avif`} alt="" loading="lazy" decoding="async" data-shown={index === chosen} />)}
+        <div key={chosen} className="uses-result" aria-live="polite">
+          <p className="uses-say"><Mic size={18} aria-hidden />{say}</p>
+          <div className="ticket uses-ticket">
+            <p><span>{ends[0]}</span>{ends[1]}</p>
+            <p>{gets}</p>
           </div>
-        </li>
-      ))}
-    </ul>
-  </section>
-);
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function Technology() {
   return (
     <section id="stellar" className="landing-tech">
       <div className="landing-row">
         <Heading label="Why Stellar" title="Private files." accent="Public rules." />
-        <p className="landing-copy">Meridio runs on Stellar’s test network and covers the fees. Use sample files and test money while you explore.</p>
+        <p className="landing-copy">The rules live in a contract that nobody can change, not even us. Anyone can check them, and the files stay private. Meridio covers the fees.</p>
       </div>
       <div className="tech-grid">
         {TECHNOLOGIES.map(([logo, name, lead, detail]) => (
