@@ -15,6 +15,7 @@ export default defineConfig(({ mode, command }) => ({
     strictPort: true,
     host: mode === "phone",
     proxy: {
+      ...Object.fromEntries([1, 2, 3].map((n) => [`/keepers/${n}`, { target: `http://localhost:${8790 + n}`, rewrite: () => "/" }])),
       "/api": { target: "http://localhost:8788", rewrite: (path) => path.replace(/^\/api/, "") },
       // Programs that ask a sale link for JSON get its price, and people get the page. Vercel does the same.
       "/buy": { target: "http://localhost:8788", rewrite: (path) => path.replace(/^\/buy/, "/x402"), bypass: ({ url, headers }) => (headers.accept?.includes("application/json") ? undefined : url) },

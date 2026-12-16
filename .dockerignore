@@ -1,9 +1,11 @@
-# Send only the API, its workspace dependency and the pnpm manifests to the builder.
+# Send only the API, its workspace dependencies and the pnpm manifests to the builder.
 **
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !apps/api/package.json
 !apps/api/src/**/*.ts
+!apps/keeper/package.json
+!apps/keeper/src/**/*.ts
 !packages/core/package.json
 !packages/core/src/**/*.ts

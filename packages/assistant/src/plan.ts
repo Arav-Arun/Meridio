@@ -2,7 +2,7 @@
 // change something carries a `run`, and the screen calls it only after the person agreed. `run` then works with a key
 // that Stellar limits to exactly the folders and actions on the plan.
 
-import { type Branch, type Drive, type FileEntry, type Folder, formatAmount, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
+import { type Branch, canChangeEnd, type Drive, type FileEntry, type Folder, formatAmount, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
 import { labelFor } from "./group.ts";
 import { EVERYTHING, type Intent, THIS } from "./intent.ts";
 import type { Entry, Hit, Library } from "./library.ts";
@@ -178,8 +178,8 @@ function help(about: Extract<Intent, { do: "help" }>["about"]): Plan {
 
 async function share(intent: Extract<Intent, { do: "share" }>, world: World): Promise<Plan> {
   const { drive } = world;
-  const found = await targets(intent.what, world, isManaged);
-  if (found.length === 0) return nothing(`I couldn’t find ${describe(intent.what)} among the things you can share.`);
+  const found = await targets(intent.what, world, isOwned);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(intent.what)} among the things you own.`);
   if (intent.people.length === 0) return { kind: "ask", question: "Who should I share it with?", choices: [], typed: NAME, answer: (name) => ({ ...intent, people: [name] }) };
 
   const known = await contacts(world);
@@ -214,8 +214,8 @@ async function share(intent: Extract<Intent, { do: "share" }>, world: World): Pr
 }
 
 async function link({ what, until }: Extract<Intent, { do: "link" }>, world: World): Promise<Plan> {
-  const found = await targets(what, world, isManaged);
-  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you can share.`);
+  const found = await targets(what, world, isOwned);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you own.`);
   return {
     kind: "confirm",
     title: "Make a link",
@@ -250,7 +250,7 @@ async function extend(intent: Extract<Intent, { do: "extend" }>, world: World): 
   const now = Date.now() / 1000;
   // Links and buyers can't be given more time: a link is made again, and a buyer buys again.
   const things = (await sharedMatching(what, world))
-    .map((thing) => ({ ...thing, who: membersCalled(thing.access.members, people, true).filter(({ kind, until: end }) => (kind === "person" || kind === "team") && end !== null) }))
+    .map((thing) => ({ ...thing, who: membersCalled(thing.access.members, people, true).filter(canChangeEnd) }))
     .filter(({ who }) => who.length > 0);
   if (things.length === 0) return nothing(people.length > 0 ? `${list(people)} doesn’t have access there that ends.` : "Nobody’s access to that has an end date.");
   const endFor = ({ until: end }: Member) => (more ? Math.max(end!, now) + (until - now) : until);
@@ -269,10 +269,7 @@ async function extend(intent: Extract<Intent, { do: "extend" }>, world: World): 
       const uses = picked.reduce((sum, { who }) => sum + who.length, 0);
       await world.drive.withAssistant({ actions: ["share", "share_team"], folders: picked.map(({ id }) => id), uses }, async (assistant) => {
         for (const { id, who } of picked)
-          for (const member of who) {
-            const terms = { role: member.role, until: Math.floor(endFor(member)) };
-            await (member.kind === "team" ? assistant.shareWithTeam({ folder: id }, member.id, terms) : assistant.share({ folder: id }, { account: member.id, name: member.label }, terms));
-          }
+          for (const member of who) await assistant.changeEnd(id, member, Math.floor(endFor(member)));
       });
       return { text: `Done. ${list(picked.map(({ name }) => name))} ${picked.length === 1 ? "has" : "have"} a new end date.` };
     },
@@ -297,10 +294,10 @@ async function revoke({ what, people }: Extract<Intent, { do: "revoke" }>, world
     ],
     button: "Remove access",
     danger: true,
-    limits: "close what you leave ticked",
+    limits: `close what you leave ticked${hasBuyers ? ", except to people who paid" : ""}`,
     async run(chosen) {
       const picked = things.filter(({ id }) => chosen.includes(id));
-      await world.drive.withAssistant({ actions: ["lock", "revoke", "commit"], folders: picked.map(({ id }) => id), uses: 2 * picked.length }, async (assistant) => {
+      await world.drive.withAssistant({ actions: ["lock", "revoke", "commit", ...(hasBuyers ? (["share"] as const) : [])], folders: picked.map(({ id }) => id), uses: 3 * picked.length }, async (assistant) => {
         for (const { id, access } of picked) await (people.length > 0 ? assistant.unshare(id, membersCalled(access.members, people)) : assistant.unshareEveryone(id));
       });
       return { text: `Done. ${list(picked.map(({ name }) => name))} ${picked.length === 1 ? "is" : "are"} closed to ${who}${hasBuyers && people.length === 0 ? " except people who paid" : ""}.` };
@@ -310,8 +307,9 @@ async function revoke({ what, people }: Extract<Intent, { do: "revoke" }>, world
 
 async function organize({ what, by }: Extract<Intent, { do: "organize" }>, world: World): Promise<Plan> {
   const source = await sourceFolder(what, world);
+  if (source.role !== "owner") return nothing("I can only sort folders you own.");
   const groups = new Map<string, Entry[]>();
-  for (const entry of world.library.entries.filter((candidate) => candidate.file && candidate.folder.id === source.id && isMovable(toTarget(candidate)))) {
+  for (const entry of world.library.entries.filter((candidate) => candidate.file && candidate.folder.id === source.id && isOwnFile(toTarget(candidate)))) {
     const label = labelFor(entry, by);
     if (label) groups.set(label, [...(groups.get(label) ?? []), entry]);
   }
@@ -349,16 +347,16 @@ async function sell({ what, price, token, days }: Extract<Intent, { do: "sell" }
     kind: "confirm",
     title: `Sell for ${formatAmount(amount)} ${token}`,
     ...guesses(found),
-    notes: [`Its name becomes public. Buyers can open it ${days === 0 ? "forever" : `for ${plural(days, "day")}`}, and the money goes straight to you.`, "So that buyers get in without waiting for you, Meridio’s key service will hold the whole key to it."],
+    notes: [`Its name becomes public. Buyers can open it ${days === 0 ? "forever" : `for ${plural(days, "day")}`}, and the money goes straight to you.`, "So that buyers get in without waiting for you, any two of the three key services can open it from then on."],
     button: "Put up for sale",
     danger: false,
-    limits: `put this one thing up for sale${noteIn(found)}`,
+    limits: `put this one thing up for sale, and let the shop in so AI agents can buy it${noteIn(found)}`,
     async run([chosen]) {
       const target = pick(found, chosen);
       const id = await drive.shareableId(target.place);
       const listing = { title: target.name, about: "" };
       const sale = { price: amount, token: token === "XLM" ? drive.network.xlm : drive.network.usdc, days, payees: [{ to: drive.me!.account, percent: 100 }], listing };
-      await drive.withAssistant(await standInLimit(world, target, ["sell", "commit"], 2), (assistant) => assistant.sell(target.place, sale));
+      await drive.withAssistant(await standInLimit(world, target, ["sell", "share", "commit"], 3), (assistant) => assistant.sell(target.place, sale));
       return { text: `${target.name} is for sale.`, sale: id };
     },
   };
@@ -379,7 +377,7 @@ async function unsell(what: string, world: World): Promise<Plan> {
     limits: "take what you leave ticked off sale",
     async run(chosen) {
       const picked = things.filter(({ id }) => chosen.includes(id));
-      await world.drive.withAssistant({ actions: ["stop_selling", "commit"], folders: picked.map(({ id }) => id), uses: 2 * picked.length }, async (assistant) => {
+      await world.drive.withAssistant({ actions: ["stop_selling", "revoke", "commit"], folders: picked.map(({ id }) => id), uses: 3 * picked.length }, async (assistant) => {
         for (const { id } of picked) await assistant.stopSelling(id);
       });
       return { text: `${list(picked.map(({ name }) => name))} ${picked.length === 1 ? "is" : "are"} no longer for sale.` };
@@ -388,10 +386,8 @@ async function unsell(what: string, world: World): Promise<Plan> {
 }
 
 async function rename({ what, name }: Extract<Intent, { do: "rename" }>, world: World): Promise<Plan> {
-  // A folder's name is also written in the one above, so renaming it takes both.
-  const listsIt = ({ folder }: Target) => isOwned({ folder } as Target) || world.branches.some((above) => above.folder.id === folder.parent && above.folder.role !== "viewer");
-  const options = await targets(what, world, (target) => isWritable(target) && (target.file !== undefined || listsIt(target)));
-  if (options.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you can change.`);
+  const options = await targets(what, world, isOwned);
+  if (options.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you own.`);
   // A file that loses its ending can't be opened by the right app any more.
   const nameFor = ({ file }: Target) => (file && !/\.[a-z0-9]{1,5}$/i.test(name) ? `${name}${/\.[a-z0-9]{1,5}$/i.exec(file.name)?.[0] ?? ""}` : name);
   return {
@@ -415,12 +411,12 @@ async function rename({ what, name }: Extract<Intent, { do: "rename" }>, world: 
 async function move({ what, to }: Extract<Intent, { do: "move" }>, world: World): Promise<Plan> {
   const { drive, library, branches } = world;
   const toHome = to === EVERYTHING || to === "home";
-  const places = library.entries.filter(({ file, folder }) => !file && folder.kind === "folder" && folder.role !== "viewer");
+  const places = library.entries.filter(({ file, folder }) => !file && folder.kind === "folder" && folder.role === "owner");
   const into = toHome ? branches.find(({ folder }) => folder.id === drive.home)?.folder : to === THIS ? branches.find(({ folder }) => folder.id === world.here)?.folder : (await library.search(to.replace(/ folder$/, ""), places))[0]?.entry.folder;
   if (!into) return nothing(`I couldn’t find a folder called ${describe(to)}. Say “Create a folder called ${to.replace(/ folder$/, "")}” to make one.`);
   const inside = new Set(within(branches, into.id).map(({ folder }) => folder.id));
   const found = await targets(what, world, (target) =>
-    target.file ? isMovable(target) && target.folder.id !== into.id : isOwned(target) && into.role === "owner" && target.folder.parent !== null && target.folder.parent !== into.id && target.folder.id !== into.id && !within(branches, target.folder.id).some(({ folder }) => folder.id === into.id),
+    target.file ? isOwnFile(target) && target.folder.id !== into.id : isOwned(target) && target.folder.parent !== null && target.folder.parent !== into.id && target.folder.id !== into.id && !within(branches, target.folder.id).some(({ folder }) => folder.id === into.id),
   );
   if (found.length === 0) return nothing(inside.size > 0 && what !== THIS ? `I couldn’t find ${describe(what)} among the things that can move to ${into.name}.` : "That can’t be moved there.");
   return {
@@ -441,7 +437,7 @@ async function move({ what, to }: Extract<Intent, { do: "move" }>, world: World)
 }
 
 async function remove({ what, person }: Extract<Intent, { do: "delete" }>, world: World): Promise<Plan> {
-  const found = await targets(what, world, (target) => (target.file ? isMovable(target) : isOwned(target) && target.folder.parent !== null));
+  const found = await targets(what, world, (target) => (target.file ? isOwnFile(target) : isOwned(target) && target.folder.parent !== null));
   // "Remove rahul" is about a person, unless something is called that too.
   const isPerson = person && (await world.drive.sharedThings(world.branches)).some(({ access }) => membersCalled(access.members, [what]).length > 0);
   if (isPerson) {
@@ -450,7 +446,7 @@ async function remove({ what, person }: Extract<Intent, { do: "delete" }>, world
     const access = `${what}’s access`;
     return { kind: "ask", question: "Which one should I remove?", choices: [access, named[0]!.name], answer: (choice) => (choice === access ? { do: "revoke", what: EVERYTHING, people: [what] } : { do: "delete", what }) };
   }
-  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you can delete.`);
+  if (found.length === 0) return nothing(`I couldn’t find ${describe(what)} among the things you own.`);
   return {
     kind: "confirm",
     title: "Delete",
@@ -537,11 +533,9 @@ function create(name: string, { drive, branches, here }: World): Plan {
 // Finding the right thing
 
 const isFile = (target: Target) => target.file !== undefined;
+/** In somebody else's folder, Stellar couldn't hold the assistant to its plan. So it only changes what this person owns. */
 const isOwned = ({ folder }: Target) => folder.role === "owner";
-const isManaged = ({ folder }: Target) => folder.role === "owner" || folder.role === "manager";
-const isWritable = ({ folder }: Target) => folder.role !== null && folder.role !== "viewer";
-/** A file that was shared by itself has a folder of its own, which only the owner can close or take along. */
-const isMovable = (target: Target) => target.file !== undefined && isWritable(target) && (!target.file.alone || isOwned(target));
+const isOwnFile = (target: Target) => isFile(target) && isOwned(target);
 
 /** A folder and the ones in it. */
 function within(branches: Branch[], id: string): Branch[] {
@@ -576,7 +570,7 @@ async function bestMatches(what: string, library: Pick<Library, "search">, entri
 
 /** The folder whose files should be sorted: one that matches the words, or else the one on screen. */
 async function sourceFolder(what: string, { library, branches, here }: World): Promise<Folder> {
-  const named = what === THIS || what === EVERYTHING ? [] : await library.search(what, library.entries.filter(({ file, folder }) => !file && folder.role !== "viewer"));
+  const named = what === THIS || what === EVERYTHING ? [] : await library.search(what, library.entries.filter(({ file, folder }) => !file && folder.role === "owner"));
   return named[0]?.entry.folder ?? (branches.find(({ folder }) => folder.id === here) ?? branches[0]!).folder;
 }
 
@@ -603,7 +597,7 @@ const nameOf = (who: Person | Folder): string => who.name ?? "somebody without a
 async function contacts({ drive, branches }: World): Promise<Person[]> {
   const teams = branches.filter(({ folder }) => folder.kind === "team" && folder.role === "owner");
   const [things, received, inTeams] = await Promise.all([drive.sharedThings(branches), drive.received(), Promise.all(teams.map(({ folder }) => drive.accessList(folder.id)))]);
-  const members = [...things.map(({ access }) => access), ...inTeams].flatMap((access) => access.members.filter(({ kind }) => kind === "person" || kind === "buyer").map(({ id, label }) => ({ account: id, name: label })));
+  const members = [...things.map(({ access }) => access), ...inTeams].flatMap((access) => access.members.flatMap(({ account, label }) => (account ? [{ account, name: label }] : [])));
   return [...new Map([...members, ...received.map(({ from }) => from)].map((person) => [person.account, person])).values()];
 }
 

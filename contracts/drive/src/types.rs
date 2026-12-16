@@ -31,6 +31,8 @@ pub struct Folder {
     pub follows: bool,
     /// SHA-256 of the folder's current document, which is also the document's IPFS address.
     pub content: BytesN<32>,
+    /// Names the key that this document is locked with. All zeros for a folder's first document.
+    pub lock: BytesN<32>,
     pub version: u32,
     /// Grows whenever access shrinks, which changes the folder's key.
     pub turn: u32,
@@ -166,4 +168,6 @@ pub enum Error {
     OfferChanged = 10,
     /// This folder needs its guard key's approval.
     NeedsApproval = 11,
+    /// This folder has a guard, and the team doesn't have the same one.
+    UnguardedTeam = 12,
 }

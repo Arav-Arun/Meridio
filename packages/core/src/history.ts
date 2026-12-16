@@ -1,5 +1,5 @@
 import { xdr } from "@stellar/stellar-sdk";
-import { type Bytes, concat, same, sha256 } from "./bytes.ts";
+import { type Bytes, concat, fromHex, same, sha256 } from "./bytes.ts";
 import { driveInterface } from "./chain.ts";
 import type { Action, Entry } from "./generated/drive.ts";
 
@@ -14,9 +14,9 @@ export function readEntry(entry: string): Entry {
   return driveInterface.spec.scValToNative(xdr.ScVal.fromXDR(entry, "base64"), driveInterface.type("Entry"));
 }
 
-/** True when these are all the entries, in order, with nothing changed. */
-export async function matches(entries: string[], folder: { entries: number; history: Uint8Array }): Promise<boolean> {
-  let history: Bytes = new Uint8Array(32);
+/** True when these are all of this folder's entries, in order, with nothing changed. */
+export async function matches(id: string, entries: string[], folder: { entries: number; history: Uint8Array }): Promise<boolean> {
+  let history: Bytes = fromHex(id, 32);
   for (const entry of entries) history = await fold(history, xdr.ScVal.fromXDR(entry, "base64").toXDR());
   return entries.length === folder.entries && same(history, folder.history);
 }

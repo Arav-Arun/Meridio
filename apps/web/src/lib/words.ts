@@ -5,8 +5,8 @@ export const ROLE: Record<RoleName, string> = { viewer: "Can view", editor: "Can
 
 const until = (end: bigint | null) => (end === null ? "with no end date" : `until ${formatDate(Number(end))}`);
 
-/** One line of a folder's history. `name` turns an account into what people call it. */
-export function describe(action: Action, name: (account: string) => string): string {
+/** One line of a folder's history. `name` turns an address into what people call it. */
+export function describe(action: Action, name: (address: string) => string): string {
   switch (action.tag) {
     case "Created":
       return "made this folder";
@@ -14,12 +14,12 @@ export function describe(action: Action, name: (account: string) => string): str
       return `saved version ${action.values[0]}`;
     case "Shared": {
       const [who, grant] = action.values;
-      return `${who.startsWith("G") ? "made a link" : `shared with ${name(who)}`} ${until(grant.until)}`;
+      return `shared with ${name(who)} ${until(grant.until)}`;
     }
     case "SharedWithTeam":
       return `shared with a team ${until(action.values[1].until)}`;
     case "Removed": {
-      const people = action.values[0].map((who) => (who.startsWith("G") ? "a link" : name(who)));
+      const people = action.values[0].map(name);
       const teams = action.values[1].length;
       return `removed ${[...people, ...(teams ? [teams === 1 ? "a team" : `${teams} teams`] : [])].join(", ")}`;
     }

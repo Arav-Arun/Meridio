@@ -2,7 +2,7 @@
 
 use soroban_sdk::{contracttype, crypto::Hash, Bytes, BytesN, Env};
 
-use crate::{Error, Proof};
+use crate::Error;
 
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +13,21 @@ pub enum Owner {
     Ethereum(BytesN<20>),
     /// A Stellar wallet's public key.
     Stellar(BytesN<32>),
+}
+
+/// An owner's approval. It says which owner, because an account can have several.
+#[contracttype]
+#[derive(Clone)]
+pub struct OwnerProof {
+    pub owner: Owner,
+    pub signed: Signed,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub enum Signed {
+    Passkey(PasskeyProof),
+    Message(MessageProof),
 }
 
 #[contracttype]
@@ -45,11 +60,11 @@ const ETHEREUM_PREFIX: &[u8] = b"\x19Ethereum Signed Message:\n";
 const STELLAR_PREFIX: &[u8] = b"Stellar Signed Message:\n";
 const FIRST_RECOVERY_ID: u32 = 27;
 
-pub fn check(env: &Env, owner: &Owner, proof: Proof, payload: &Hash<32>) -> Result<(), Error> {
-    match (owner, proof) {
-        (Owner::Passkey(key), Proof::Passkey(proof)) => passkey(env, key, proof, payload),
-        (Owner::Ethereum(address), Proof::Ethereum(proof)) => ethereum(env, address, proof, payload),
-        (Owner::Stellar(key), Proof::Stellar(proof)) => {
+pub fn check(env: &Env, OwnerProof { owner, signed }: &OwnerProof, payload: &Hash<32>) -> Result<(), Error> {
+    match (owner, signed.clone()) {
+        (Owner::Passkey(key), Signed::Passkey(proof)) => passkey(env, key, proof, payload),
+        (Owner::Ethereum(address), Signed::Message(proof)) => ethereum(env, address, proof, payload),
+        (Owner::Stellar(key), Signed::Message(proof)) => {
             let mut message = Bytes::from_slice(env, STELLAR_PREFIX);
             message.append(&text(env, &proof.summary, payload));
             let digest = env.crypto().sha256(&message);

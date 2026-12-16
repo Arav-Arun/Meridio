@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { type Blocks, type Bytes, concat, fromHex, joinHalves, lockFor, random, Role, storeContent, testnet, toBase64Url, toHex, writeDocument } from "@meridio/core";
+import { type Actor, type Blocks, boxKeys, type Bytes, fromBase64Url, lockWays, makePass, openPass, passMessage, random, Role, storeContent, testnet, toBase64Url, toHex, unlock, writeDocument } from "@meridio/core";
 import { Account, Address, Keypair, nativeToScVal, Operation, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
+import { Keeper } from "@meridio/keeper";
 import { createApp, type Services } from "../src/app.ts";
-import { Keeper } from "../src/keeper.ts";
 import { Limits } from "../src/limits.ts";
 import { AgentShop, PaymentRefused, readPayment } from "../src/x402.ts";
 
@@ -70,44 +70,58 @@ async function world() {
   const ids = { shop: toHex(random(32)), inside: toHex(random(32)), elsewhere: toHex(random(32)) };
   const halves = { shop: random(32), inside: random(32), elsewhere: random(32) };
   const roles = new Map<string, Role>();
+  const people: [string, { note: Bytes }][] = [];
   const onSale = { now: true };
   const folders = new Map<string, object>();
   const chain = {
     network: testnet,
-    directory: async () => null,
     drive: async (method: string, { id, who }: { id: Uint8Array; who: string }) => {
       const offer = { token: testnet.usdc, price: 20_000_000n, days: 7, payees: [{ to: seller, share: 10_000 }] };
-      if (method === "sharing") return { offer: onSale.now && toHex(id) === ids.shop ? [offer] : [] };
-      return { folder: folders.get(toHex(id)), access: { role: roles.get(who) ?? Role.None, until: 1_900_000_000n } };
+      if (method === "sharing") return toHex(id) === ids.shop ? { offer: onSale.now ? [offer] : [], people } : { offer: [], people: [] };
+      const role = toHex(id) === ids.elsewhere ? Role.None : (roles.get(who) ?? Role.None);
+      return { folder: { ...folders.get(toHex(id)), lock: new Uint8Array(32) }, key: new Uint8Array(32), access: { role, until: 1_900_000_000n } };
     },
   } as never;
+
+  const guards = [1, 2, 3].map((n) => new Keeper(testnet, new Uint8Array(32).fill(n), chain));
+  const ask = async ({ account, boxes, pass }: Actor, folder: string, key: string) => {
+    const proof = toBase64Url(pass!.signing.sign(passMessage(boxes.public)));
+    const answers = await Promise.all(guards.map((guard) => guard.release({ who: account, boxes: toBase64Url(boxes.public), proof, folder, key })));
+    return { halves: new Map(await Promise.all(answers.map(async ({ box }, i) => [i, await unlock(boxes, fromBase64Url(box!))] as const))) };
+  };
   const secret = new Uint8Array(32).fill(7);
-  const keeper = new Keeper(chain, blocks, secret);
+  const relayer = { isPayer: () => false, call: async (_: string, method: string) => (sent.push(method), roles.set(agent, Role.Viewer), "tx") };
+  const sent: string[] = [];
+  const shop = new AgentShop({ network: testnet, reader: { chain, blocks, keepers: { ask } }, relayer, secret, publicUrl: "http://localhost" });
+
+  // Somebody with a pass of their own writes the folders, the way an editor would.
+  const editor = openPass(random(32));
+  roles.set(editor.address, Role.Editor);
+  const owner = boxKeys(random(32)).public;
   const key = "0".repeat(64);
-  const locked = { key, version: 1, before: null, owner: keeper.publicKey };
-  const write = async (name: keyof typeof ids, above: string | null, text: string, children: (keyof typeof ids)[] = []) => {
-    // The keeper's half, the way it works it out itself.
-    const half = new Uint8Array(createHmac("sha256", secret).update(`meridio/v1/half/${ids[name]}/${key}`).digest());
+  const write = async (name: keyof typeof ids, text: string, children: (keyof typeof ids)[] = []) => {
     const file = { id: `${name}-file`, versions: [{ ...(await storeContent(blocks, new Blob([text]))), name: `${name}.txt`, type: "text/plain", at: 1, by: seller }] };
     const contents = { name, kind: "folder" as const, files: [file], folders: children.map((child) => ({ id: ids[child], kind: "folder" as const, name: child, half: toBase64Url(halves[child]) })) };
-    const open = toBase64Url(await lockFor(keeper.publicKey, concat(fromHex(ids[name], 32), halves[name])));
-    const content = await writeDocument(blocks, { ...locked, folder: ids[name], secret: joinHalves(halves[name], half), contents, ...(name === "shop" && { open, listing: { title: "Notes", about: "", files: 2, bytes: 10 } }) });
-    folders.set(ids[name], { content, follows: true, home: above ? { tag: "Inside", values: [fromHex(above, 32)] } : { tag: "Top", values: [seller, random(32)] } });
+    const locked = random(32);
+    const theirs = name === "elsewhere" ? new Map([[0, random(32)], [1, random(32)]]) : (await ask({ account: editor.address, boxes: editor.boxes, pass: editor }, ids[name], key)).halves;
+    const ways = await lockWays(locked, halves[name], theirs);
+    const listing = { title: "Notes", about: "", files: 2, bytes: 10 };
+    folders.set(ids[name], { content: await writeDocument(blocks, { folder: ids[name], key, version: 1, before: null, owner, secret: locked, ways, contents, ...(name === "shop" && { listing }) }) });
   };
-  await write("elsewhere", null, "somebody else's");
-  await write("inside", ids.shop, "chapter two");
-  await write("shop", null, "chapter one ".repeat(200_000), ["inside", "elsewhere"]);
-  const sent: string[] = [];
-  const relayer = { isPayer: () => false, call: async (_: string, method: string) => (sent.push(method), roles.set(agent, Role.Viewer), "tx") };
-  const shop = new AgentShop({ network: testnet, chain, blocks, keeper, relayer, secret, publicUrl: "http://localhost" });
+  await write("elsewhere", "somebody else's");
+  await write("inside", "chapter two");
+  await write("shop", "chapter one ".repeat(200_000), ["inside", "elsewhere"]);
+  const pass = await makePass(blocks, { to: shop.publicKey, label: "shop", about: { half: toBase64Url(halves.shop), name: "Notes", kind: "folder" }, seenBy: [owner] });
+  roles.set(pass.address, Role.Viewer);
+  people.push([pass.address, { note: pass.note }]);
   const app = createApp({ network: testnet, limits: new Limits(), webOrigins: [], visitor: () => "test", shop, indexer: { catchUp: async () => undefined } } as unknown as Services);
-  return { app, ids, roles, onSale, sent };
+  return { app, ids, roles, people, onSale, sent };
 }
 
 const header = (value: object) => ({ "payment-signature": Buffer.from(JSON.stringify(value)).toString("base64") });
 
 test("asks for a payment, then hands over the files for it", async () => {
-  const { app, ids, roles, onSale, sent } = await world();
+  const { app, ids, roles, people, onSale, sent } = await world();
   const asked = await app.request(`/x402/${ids.shop}`);
   assert.equal(asked.status, 402);
   const { accepts } = JSON.parse(Buffer.from(asked.headers.get("payment-required")!, "base64").toString()) as { accepts: PaymentRequirements[] };
@@ -137,4 +151,8 @@ test("asks for a payment, then hands over the files for it", async () => {
   assert.equal((await app.request(url.replace(agent, Keypair.random().publicKey()))).status, 403);
   roles.delete(agent);
   assert.equal((await app.request(url)).status, 403);
+  // Once the seller takes the shop's pass away, it can't offer the folder at all.
+  onSale.now = true;
+  people.length = 0;
+  assert.equal((await app.request(`/x402/${ids.shop}`)).status, 404);
 });

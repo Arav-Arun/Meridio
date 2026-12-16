@@ -1,14 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Action, type ActivityRow, readEntry, toHex } from "@meridio/core";
+import { type ActivityRow } from "@meridio/core";
 
 const TABLES = `
   create table if not exists entries (
     folder text not null, number integer not null, entry text not null, tx text not null,
     primary key (folder, number)
   ) strict;
-  create table if not exists members (folder text not null, who text not null, primary key (who, folder)) strict;
   create table if not exists place (only integer primary key check (only = 1), cursor text not null) strict;
 `;
 
@@ -35,9 +34,6 @@ export class IndexStore {
     try {
       for (const { folder, number, entry, tx } of events) {
         this.db.prepare("insert or ignore into entries values (?, ?, ?, ?)").run(folder, number, entry, tx);
-        const { action, by } = readEntry(entry);
-        for (const who of joined(action, by)) this.db.prepare("insert or ignore into members values (?, ?)").run(folder, who);
-        for (const who of left(action)) this.db.prepare("delete from members where folder = ? and who = ?").run(folder, who);
       }
       this.db.prepare("insert or replace into place values (1, ?)").run(cursor);
       this.db.exec("commit");
@@ -51,25 +47,12 @@ export class IndexStore {
     return this.db.prepare("select * from entries where folder = ? order by number").all(folder) as unknown as ActivityRow[];
   }
 
-  foldersOf(names: string[]): string[] {
-    const marks = names.map(() => "?").join(",");
-    return this.db.prepare(`select distinct folder from members where who in (${marks}) limit 200`).all(...names).map((row) => row.folder as string);
+  /** What was recorded after a place in the list, oldest first. `at` is the place of each. */
+  after(at: number, limit: number): (ActivityRow & { at: number })[] {
+    return this.db.prepare("select rowid as at, * from entries where rowid > ? order by rowid limit ?").all(at, limit) as unknown as (ActivityRow & { at: number })[];
+  }
+
+  folders(): string[] {
+    return this.db.prepare("select distinct folder from entries").all().map((row) => row.folder as string);
   }
 }
-
-/** Only a hint about where to look. Stellar decides who has access, so missing a removal here does no harm. */
-function joined(action: Action, by: string): string[] {
-  switch (action.tag) {
-    case "Shared":
-    case "OwnershipOffered":
-      return [action.values[0]];
-    case "SharedWithTeam":
-      return [toHex(action.values[0])];
-    case "Bought":
-      return [by];
-    default:
-      return [];
-  }
-}
-
-const left = (action: Action): string[] => (action.tag === "Removed" ? [...action.values[0], ...action.values[1].map(toHex)] : []);

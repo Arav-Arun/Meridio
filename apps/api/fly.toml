@@ -1,4 +1,4 @@
-# Secrets, never in this file: RELAYER_SECRETS, DEPLOYER_SECRET and KEEPER_KEY. Set them with `fly secrets set`.
+# Secrets, never in this file: RELAYER_SECRETS, DEPLOYER_SECRET, SHOP_KEY, KEEPER_KEY and the three FILECOIN_ ones. Set them with `fly secrets set`.
 app = "meridio-api"
 primary_region = "sin"
 swap_size_mb = 512

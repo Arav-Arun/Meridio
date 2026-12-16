@@ -22,6 +22,7 @@ says("give rahul access to this folder", { do: "share", what: "this", people: ["
 says("share the pitch deck with rahul, priya and sam as editors", { do: "share", what: "pitch deck", people: ["rahul", "priya", "sam"], role: "editor", until: null });
 says("make a link to my resume until 20 december", { do: "link", what: "resume", until: at(12, 20) });
 says("Remove Rahul from my project folder", { do: "revoke", what: "project folder", people: ["rahul"] });
+says("Revoke everyone from rental papers", { do: "revoke", what: "rental papers", people: [] });
 says("revoke Rahul’s access", { do: "revoke", what: "everything", people: ["rahul"] });
 says("stop sharing my tax returns", { do: "revoke", what: "tax returns", people: [] });
 says("who can open my bank statements?", { do: "access", what: "bank statements" });

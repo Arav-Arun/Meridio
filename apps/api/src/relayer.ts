@@ -48,12 +48,12 @@ export class Relayer {
     }
   }
 
-  /** Payments and trades that don't call a contract. `signer` is who they belong to. */
-  async sendPlain(operations: xdr.Operation[], signer: Keypair): Promise<string> {
+  /** Payments and trades that don't call a contract. `signer` is who they belong to, if that isn't us. */
+  async sendPlain(operations: xdr.Operation[], signer?: Keypair): Promise<string> {
     const payer = await this.borrow();
     try {
       const tx = await this.build(payer, ...operations);
-      tx.sign(payer, signer);
+      tx.sign(payer, ...(signer ? [signer] : []));
       return await this.confirm(tx);
     } finally {
       this.giveBack(payer);

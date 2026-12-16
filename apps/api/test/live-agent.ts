@@ -37,7 +37,7 @@ assert.equal(await ana.balance(network.usdc), price);
 await step("Ana sees who bought it", async () => {
   for (let tries = 0; tries < 20; tries++) {
     const { members } = await ana.accessList(notes.id);
-    if (members.length > 0) return assert.deepEqual(members.map(({ id, kind }) => [id, kind]), [[agent.publicKey(), "buyer"]]);
+    if (members.length > 1) return assert.deepEqual(members.map(({ account, kind }) => [account, kind]), [[undefined, "shop"], [agent.publicKey(), "buyer"]]);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   assert.fail("The buyer never showed up in the list");
@@ -47,6 +47,10 @@ await step("After the sale ends, the buyer keeps it and nobody else can buy", as
   assert.equal((await fetch(address)).status, 404);
   assert.equal((await fetch(bought.files[0]!.url)).status, 200);
   assert.equal((await fetch(bought.files[0]!.url.replace(agent.publicKey(), ana.me!.account))).status, 403);
+});
+await step("Taking the shop out of the list closes it to programs at once", async () => {
+  await ana.unshare(notes.id, (await ana.accessList(notes.id)).members.filter(({ kind }) => kind === "shop"));
+  assert.equal((await fetch(bought.files[0]!.url)).status, 403);
 });
 await step("With two sellers, programs are sent away", async () => {
   const other = connect();

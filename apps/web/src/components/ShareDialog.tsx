@@ -89,6 +89,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
           <Picker label="What they can do" value={role} options={ROLES} onPick={setRole} />
         )}
         {endDate.field}
+        {to === "person" && <p className="text-[13px] text-muted">They get a one-time address on Stellar, so others can see that somebody has access and until when, but not who.</p>}
         <ErrorNote error={error} />
         <div className="flex justify-end gap-2">
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
@@ -106,5 +107,5 @@ export function usePerson(typed: string) {
   if (name.length < 3) return { hint: "The name they chose when they signed up." };
   if (error) return { hint: <span className="text-danger">Nobody here is called {name}.</span> };
   if (!data) return { hint: <span className="inline-flex items-center gap-1.5"><LoaderCircle size={13} className="animate-spin" aria-hidden />Looking up {name}</span> };
-  return { found: data, hint: <span className="inline-flex items-center gap-1.5 text-private"><Check size={14} aria-hidden />Found {data.name}. The folder’s key will be locked for them only.</span> };
+  return { found: data, hint: <span className="inline-flex items-center gap-1.5 text-private"><Check size={14} aria-hidden />Found {data.name}</span> };
 }

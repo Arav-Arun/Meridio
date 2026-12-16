@@ -28,7 +28,7 @@ test("one visitor can't fill the disk", async () => {
 test("tells an ended key apart from a folder's own refusal", async () => {
   const refusing = async (detail: string) => {
     const services = app({ accounts: { create: async () => { throw new ContractRefused(detail); } } });
-    const body = JSON.stringify({ salt: "0".repeat(64), kind: "Passkey", key: "0".repeat(130) });
+    const body = JSON.stringify({ kind: "Stellar", key: "0".repeat(64) });
     return (await services.request("/accounts", { method: "POST", body, headers: { "content-type": "application/json" } })).json();
   };
   assert.equal(((await refusing("HostError: Error(Auth, InvalidAction)\n\nEvent log: Error(Contract, #6)")) as { error: string }).error, "key-refused");
@@ -36,18 +36,21 @@ test("tells an ended key apart from a folder's own refusal", async () => {
   assert.deepEqual([own.error, own.code], ["refused", 4]);
 });
 
-test("hears at once about a folder it was removed from", async () => {
-  let shared = [folder];
+test("tells everyone the same: which folders changed, and who shared what", async () => {
   let change: ((changed: string[]) => void) | undefined;
-  const live = app({ store: { foldersOf: () => shared }, indexer: { onChange: (listener: typeof change) => ((change = listener), () => undefined) } });
-  const response = await live.request(`/live?account=${ANA}`);
-  const reader = response.body!.getReader();
+  const live = app({ indexer: { onChange: (listener: typeof change) => ((change = listener), () => undefined) } });
+  const reader = (await live.request("/live")).body!.getReader();
   await reader.read();
-  shared = [];
   change!([folder]);
-  assert.match(new TextDecoder().decode((await reader.read()).value), new RegExp(`data: ${ANA}`));
-  change!([folder]);
-  const next = await Promise.race([reader.read(), new Promise((resolve) => setTimeout(resolve, 50, "quiet"))]);
-  assert.equal(next, "quiet");
+  assert.match(new TextDecoder().decode((await reader.read()).value), new RegExp(`data: ${folder}`));
   await reader.cancel();
+
+  const shares = app({ store: { after: () => [] } });
+  assert.equal((await shares.request("/shares?after=-1")).status, 400);
+  assert.deepEqual(await (await shares.request("/shares?after=9")).json(), { rows: [], next: 9 });
+});
+
+test("puts a pass on Stellar only if it was let into a folder", async () => {
+  const passes = (open: boolean) => app({ accounts: { openPass: async () => open } }).request(`/passes/${ANA}`, { method: "POST", body: JSON.stringify({ folder }), headers: { "content-type": "application/json" } });
+  assert.deepEqual([(await passes(true)).status, (await passes(false)).status], [201, 403]);
 });

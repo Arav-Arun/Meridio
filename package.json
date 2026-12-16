@@ -7,13 +7,15 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter @meridio/api --filter @meridio/web --parallel run dev",
+    "dev": "pnpm --filter @meridio/api --filter @meridio/keeper --filter @meridio/web --parallel run dev",
     "setup": "pnpm --filter @meridio/api run setup",
     "agent": "pnpm --silent --filter @meridio/api run agent",
     "contracts":"node contracts/scripts/publish.ts",
+    "verify": "node scripts/verify.ts",
+    "rescue": "node scripts/rescue.ts",
     "check:deployment": "node apps/api/test/deployment.ts",
     "test": "pnpm -r run test",
-    "typecheck": "pnpm -r run typecheck"
+    "typecheck": "pnpm -r run typecheck && tsc -p scripts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,6 +1,7 @@
 import type { Bytes } from "../bytes.ts";
+import type { Origin } from "../chain.ts";
 import type { FolderKind, Listing } from "../document.ts";
-import type { Owner, Proof } from "../generated/account.ts";
+import type { Owner, Signed } from "../generated/account.ts";
 import type { Rule } from "../generated/drive.ts";
 
 /** Encrypted storage on this device. */
@@ -10,18 +11,18 @@ export interface DeviceStore {
   delete(key: string): Promise<void>;
 }
 
-/** A passkey or wallet: the one thing that can approve anything. */
+/** A passkey or wallet: the one kind of thing that can approve anything. */
 export interface OwnerKey {
-  /** Missing when a passkey comes back on a new device. Its account on Stellar then says who owns it. */
+  /** Missing when a passkey comes back, because browsers don't say which key it is. */
   owner?: Owner;
   /** Picks the account's address. */
-  salt: Bytes;
-  /** The secret that all of this person's encryption keys come from. The same every time, on every device. */
+  origin: Origin;
+  /** The same every time, on every device. For whoever made the account, all encryption keys come from it. */
   secret: Bytes;
-  sign(payload: Bytes, says: string): Promise<Proof>;
+  sign(payload: Bytes, says: string): Promise<Signed>;
 }
 
-/** Enough for an approval that only the owner can give. */
+/** Enough for an approval that only an owner can give. */
 export type OwnerSigner = Pick<OwnerKey, "sign">;
 
 export interface Me {
@@ -78,11 +79,14 @@ export interface ShareTerms {
   until: number | null;
 }
 
-/** Someone who can open a folder: a person, a team, whoever has a link, or a buyer, who can't be removed. */
+/** Someone who can open a folder: a person, a team, whoever has a link, our shop for programs, or a buyer, who can't be removed. */
 export interface Member extends ShareTerms {
+  /** What Stellar has for them: a one-time pass, a team's folder, or a buyer's account. */
   id: string;
-  kind: "person" | "team" | "link" | "buyer";
+  kind: "person" | "team" | "link" | "shop" | "buyer";
   label: string;
+  /** Who they are, if the person looking may know. Stellar never says. */
+  account?: string;
   state: "active" | "waiting" | "ended";
 }
 

@@ -2,17 +2,24 @@ import { BadgeCheck, ExternalLink, TriangleAlert } from "lucide-react";
 import { drive, useLoad } from "../lib/app.tsx";
 import { explorer, formatDate } from "../lib/format.ts";
 import { describe } from "../lib/words.ts";
-import { shortAddress } from "@meridio/core";
+import { A_LINK, shortAddress, THE_SHOP } from "@meridio/core";
 import { Chip, Dialog, ErrorNote, Skeleton } from "./ui.tsx";
 
 /** A folder's whole history, replayed here and checked against the fingerprint that Stellar keeps. */
 export function HistoryDialog({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const { data, error } = useLoad(`history:${id}`, async () => {
-    const { entries, genuine } = await drive.activity(id);
-    const accounts = entries.flatMap(({ action }) => (action.tag === "Shared" || action.tag === "OwnershipOffered" ? [action.values[0]] : action.tag === "Removed" ? [...action.values[0]] : []));
-    const people = await Promise.all([...new Set(accounts)].filter((who) => who.startsWith("C")).map((who) => drive.findPerson(who).catch(() => undefined)));
+    const { entries, labels, genuine } = await drive.activity(id);
+    const addresses = entries.flatMap(({ action }) => (action.tag === "Shared" || action.tag === "OwnershipOffered" ? [action.values[0]] : action.tag === "Removed" ? [...action.values[0]] : []));
+    const accounts = new Set([...addresses, ...labels.values()].filter((who) => who.startsWith("C")));
+    const people = await Promise.all([...accounts].map((who) => drive.findPerson(who).catch(() => undefined)));
     const names = new Map(people.flatMap((person) => (person?.name ? [[person.account, person.name] as const] : [])));
-    return { entries, genuine, nameOf: (who: string) => names.get(who) ?? shortAddress(who) };
+    const nameOf = (address: string) => {
+      const who = labels.get(address) ?? address;
+      if (who === A_LINK) return "a link";
+      if (who === THE_SHOP) return "the shop for AI agents";
+      return names.get(who) ?? (who.startsWith("C") ? shortAddress(who) : "somebody");
+    };
+    return { entries, genuine, nameOf };
   });
   return (
     <Dialog title={`History of ${name}`} onClose={onClose}>

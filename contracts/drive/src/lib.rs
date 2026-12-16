@@ -43,14 +43,16 @@ impl DriveContract {
         invite(&env, by, id, who, grant, None)
     }
 
-    /// Replaces the folder's document. `version` is the one the change was based on, so nobody overwrites anybody.
-    pub fn commit(env: Env, by: Address, id: Id, version: u32, content: BytesN<32>) -> Result<(), Error> {
+    /// Replaces the folder's document. `version` is the one the change was based on, so nobody overwrites anybody. `lock`
+    /// is the key it's locked with, which has to be today's, so nobody who lost access in the meantime can read it.
+    pub fn commit(env: Env, by: Address, id: Id, version: u32, lock: BytesN<32>, content: BytesN<32>) -> Result<(), Error> {
         by.require_auth();
-        change(&env, by, id, Role::Editor, |folder| {
-            if folder.version != version {
+        change(&env, by, id.clone(), Role::Editor, |folder| {
+            if folder.version != version || lock != access::key(&env, &id, folder)? {
                 return Err(Error::Stale);
             }
             folder.version += 1;
+            folder.lock = lock;
             folder.content = content.clone();
             Ok(Action::Changed(folder.version, content))
         })
@@ -78,11 +80,15 @@ impl DriveContract {
         invite(&env, by, id, who, grant, approval)
     }
 
-    /// A team is a folder whose people are its members.
+    /// A team is a folder whose people are its members. A guarded folder only takes teams with the same guard, because
+    /// letting somebody into the team lets them in here too.
     pub fn share_team(env: Env, by: Address, id: Id, team: Id, grant: Grant, approval: Option<Approval>) -> Result<(), Error> {
         by.require_auth();
         widen(&env, by, id.clone(), Role::Manager, approval, Action::SharedWithTeam(team.clone(), grant.clone()), |folder, role| {
-            store::folder(&env, &team)?;
+            let guard = guard::of(&env, &id, folder)?;
+            if guard.is_some() && guard != guard::of(&env, &team, &store::folder(&env, &team)?)? {
+                return Err(Error::UnguardedTeam);
+            }
             check_grant(&env, &grant, role)?;
             let mut teams = store::teams(&env, &id);
             if let Some(before) = teams.get(team.clone()) {
@@ -186,8 +192,9 @@ impl DriveContract {
     pub fn offer_ownership(env: Env, by: Address, id: Id, to: Address, note: BytesN<32>, approval: Option<Approval>) -> Result<(), Error> {
         by.require_auth();
         let who = by.clone();
-        widen(&env, by, id.clone(), Role::Owner, approval, Action::OwnershipOffered(to.clone(), note.clone()), |_, _| {
-            store::set(&env, Data::NextOwner(id), &NextOwner { account: to, note, by: who });
+        widen(&env, by, id.clone(), Role::Owner, approval, Action::OwnershipOffered(to.clone(), note.clone()), |folder, _| {
+            let guard = guard::of(&env, &id, folder)?;
+            store::set(&env, Data::NextOwner(id), &NextOwner { account: to, note, by: who, guard });
             Ok(())
         })
     }
@@ -198,6 +205,10 @@ impl DriveContract {
         let mut folder = store::folder(&env, &id)?;
         let next = store::next_owner(&env, &id, &access::owner(&env, &folder)?).ok_or(Error::NotFound)?;
         allow(next.account == by)?;
+        // An offer from before the folder was guarded never had the second signature.
+        if next.guard != guard::of(&env, &id, &folder)? {
+            return Err(Error::NeedsApproval);
+        }
         store::remove(&env, Data::NextOwner(id.clone()));
         // The old owner's offers and guards stop counting by themselves, here and in every folder inside.
         store::remove(&env, Data::Offer(id.clone()));
@@ -297,8 +308,12 @@ fn purchase(env: &Env, by: Address, id: Id, price: i128, days: u32) -> Result<()
         None => Some(now + u64::from(offer.days) * DAY),
     };
     store::set(env, key, &Pass { until });
-    let sold_until = store::sold_until(env, &id).max(until.unwrap_or(0));
-    store::set(env, Data::SoldUntil(id.clone()), &sold_until);
+    let sold_before = store::sold_until(env, &id);
+    if sold_before != 0 && sold_before <= now {
+        // Every earlier purchase ran out, and counting days for this one could lead back to a key those buyers had.
+        folder.turn += 1;
+    }
+    store::set(env, Data::SoldUntil(id.clone()), &sold_before.max(until.unwrap_or(0)));
     record(env, &id, &mut folder, by, Action::Bought(price, until));
     store::set(env, Data::Folder(id), &folder);
     Ok(())
@@ -319,9 +334,10 @@ fn make(env: &Env, by: Address, id: Id, home: Home, follows: bool, content: Byte
             }
         }
     }
-    let history = BytesN::from_array(env, &[0; 32]);
     let action = Action::Created(home.clone(), follows, content.clone());
-    let mut folder = Folder { home, follows, content, version: 1, turn: 0, entries: 0, history };
+    let first = BytesN::from_array(env, &[0; 32]);
+    // The history starts from the folder's id, so nothing signed for one folder can count for another.
+    let mut folder = Folder { home, follows, content, lock: first, version: 1, turn: 0, entries: 0, history: id.clone() };
     record(env, &id, &mut folder, by, action);
     store::set(env, Data::Folder(id), &folder);
     Ok(())

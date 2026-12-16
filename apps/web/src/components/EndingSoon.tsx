@@ -1,4 +1,4 @@
-import type { Member } from "@meridio/core";
+import { canChangeEnd, type Member } from "@meridio/core";
 import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { drive, useAction, useLoad } from "../lib/app.tsx";
@@ -27,8 +27,8 @@ export function EndingSoon() {
   const ending = (data ?? [])
     .flatMap(({ id, name, access }) =>
       access.members.flatMap((member): Ending[] => {
-        const { until, kind, state } = member;
-        if (until === null || state !== "active" || until > now() + SOON || (kind !== "person" && kind !== "team")) return [];
+        const { until, state } = member;
+        if (until === null || state !== "active" || until > now() + SOON || !canChangeEnd(member)) return [];
         return [{ key: `${id}/${member.id}/${until}`, id, name, member: { ...member, until } }];
       }),
     )
@@ -51,18 +51,14 @@ export function EndingSoon() {
 
 function Row({ item: { id, name, member }, onLetEnd }: { item: Ending; onLetEnd: () => void }) {
   const { busy, error, run } = useAction();
-  const { id: who, kind, label, role, until } = member;
-  const extend = () => {
-    const terms = { role, until: until + WEEK };
-    return kind === "team" ? drive.shareWithTeam({ folder: id }, who, terms) : drive.share({ folder: id }, { account: who, name: label }, terms);
-  };
+  const { label, until } = member;
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 basis-52 text-[15px]"><strong className="font-semibold">{label}</strong> and {name}<span className="block text-[13px] text-muted">{formatUntil(until)}</span></p>
         <span className="flex gap-1">
           <Button variant="quiet" disabled={busy} onClick={onLetEnd}>Let it end</Button>
-          <Button busy={busy} onClick={() => void run(extend)}>Extend a week</Button>
+          <Button busy={busy} onClick={() => void run(() => drive.changeEnd(id, member, until + WEEK))}>Extend a week</Button>
         </span>
       </div>
       <ErrorNote error={error} />

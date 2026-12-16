@@ -4,12 +4,13 @@ import { accountAddress, formatAmount, fromCid, fromHex, isName, parseAmount, ra
 import { fold, matches } from "../src/history.ts";
 import { Keypair, nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 
-test("the same passkey finds its account only on the original drive and deployer", () => {
-  const salt = random(32);
-  const original = accountAddress(testnet, salt);
-  assert.equal(accountAddress({ ...testnet }, salt.slice()), original);
-  assert.notEqual(accountAddress({ ...testnet, drive: StrKey.encodeContract(random(32)) }, salt), original);
-  assert.notEqual(accountAddress({ ...testnet, deployer: Keypair.random().publicKey() }, salt), original);
+test("a passkey's account belongs to one drive, and can't take a wallet's address", () => {
+  const passkey = { kind: "Passkey", seed: random(32) } as const;
+  const original = accountAddress(testnet, passkey);
+  assert.equal(accountAddress({ ...testnet }, { ...passkey, seed: passkey.seed.slice() }), original);
+  assert.notEqual(accountAddress(testnet, { ...passkey, kind: "Stellar" }), original, "a passkey can't take a wallet's address");
+  assert.notEqual(accountAddress({ ...testnet, drive: StrKey.encodeContract(random(32)) }, passkey), original);
+  assert.notEqual(accountAddress({ ...testnet, deployer: Keypair.random().publicKey() }, passkey), original);
 });
 
 test("a block's hash is its IPFS address, and back", async () => {
@@ -20,26 +21,33 @@ test("a block's hash is its IPFS address, and back", async () => {
   assert.throws(() => fromCid("bafkreinotreal"));
 });
 
-test("a block that was changed on the way is refused, and the next place is tried", async (t) => {
+test("when our server fails or lies, whoever else has the block is found and checked", async (t) => {
   const block = utf8("the real block");
+  const hash = await sha256(block);
+  const Providers = [{ Addrs: ["/dns/liar.test/tcp/443/https"] }, { Addrs: ["/ip4/1.2.3.4/tcp/4001", "/dns4/honest.test/https"] }, { Addrs: [] }];
   const asked: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string) => {
-    asked.push(new URL(url).host);
-    return new Response(url.includes("honest") ? block : utf8("something else"));
+    const { host, pathname, search } = new URL(url);
+    asked.push(host);
+    if (host === "index.test") return pathname.endsWith(toCid(hash)) ? Response.json({ Providers }) : new Response(null, { status: 404 });
+    if (host === "honest.test") assert.equal(`${pathname}${search}`, `/ipfs/${toCid(hash)}?format=raw`);
+    return new Response(host === "honest.test" ? block : utf8("something else"));
   });
-  const hash = await sha256(block);
-  assert.deepEqual(await new RemoteBlocks("https://liar.test", ["https://honest.test"]).get(hash), block);
-  assert.deepEqual(asked, ["liar.test", "honest.test"]);
-  await assert.rejects(new RemoteBlocks("https://liar.test", []).get(hash), /Nobody has the block/);
+  const blocks = new RemoteBlocks("https://ours.test", "https://index.test");
+  assert.deepEqual(await blocks.get(hash), block);
+  assert.deepEqual(asked, ["ours.test", "index.test", "liar.test", "honest.test"]);
+  await assert.rejects(blocks.get(random(32)), /Nobody has the block/);
 });
 
 test("a history with an entry changed, missing or out of order doesn't match", async () => {
   const entries = ["made", "shared", "removed"].map((text) => nativeToScVal(text));
-  let history = new Uint8Array(32);
+  const folder = "07".repeat(32);
+  let history = fromHex(folder, 32);
   for (const entry of entries) history = await fold(history, entry.toXDR());
   const [a, b, c] = entries.map((entry) => entry.toXDR("base64")) as [string, string, string];
-  assert.equal(await matches([a, b, c], { entries: 3, history }), true);
-  for (const wrong of [[a, b], [b, a, c], [a, c, c]]) assert.equal(await matches(wrong, { entries: 3, history }), false);
+  assert.equal(await matches(folder, [a, b, c], { entries: 3, history }), true);
+  assert.equal(await matches("08".repeat(32), [a, b, c], { entries: 3, history }), false);
+  for (const wrong of [[a, b], [b, a, c], [a, c, c]]) assert.equal(await matches(folder, wrong, { entries: 3, history }), false);
 });
 
 test("amounts survive being written and read", () => {

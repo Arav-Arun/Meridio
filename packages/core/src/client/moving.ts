@@ -2,7 +2,8 @@ import { toHex } from "../bytes.ts";
 import type { ChildRecord, Contents, FileRecord } from "../document.ts";
 import { bringAlong } from "./alone.ts";
 import { DriveError } from "./errors.ts";
-import { change, homeId, makeFolder, newRecord, open, relocate, type Report, view } from "./folders.ts";
+import { view } from "./actors.ts";
+import { change, homeId, makeFolder, newRecord, open, relocate, type Report } from "./folders.ts";
 import type { Context } from "./session.ts";
 import type { Folder } from "./types.ts";
 

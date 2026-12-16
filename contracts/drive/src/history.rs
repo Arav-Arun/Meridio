@@ -1,5 +1,5 @@
 //! A folder's history, kept as one fingerprint. Each entry is published as an event and folded into the fingerprint, so
-//! anyone who replays the entries can tell whether one was changed, left out or added.
+//! anyone who replays the entries can tell whether one was changed, left out or added. It starts from the folder's id.
 
 use soroban_sdk::{contractevent, xdr::ToXdr, Address, Bytes, BytesN, Env};
 

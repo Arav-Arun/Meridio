@@ -62,6 +62,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
       {members.map((member) => (
         <Ticket key={member.id} address={member.id} title={member.label} role={member.role} until={member.until} state={member.state}
           {...(member.kind === "team" && { subtitle: "Everyone in this team" })}
+          {...(member.kind === "shop" && { subtitle: "Sends files to AI agents that paid" })}
           {...(member.kind === "buyer" && { subtitle: member.until === null ? "Paid for it, so it stays theirs" : "Paid for this time" })}
           actions={canManage && member.kind !== "buyer" && <Button variant="quiet" className="px-2" onClick={() => setRemoving(member)} aria-label={`Remove ${member.label}`}>Remove</Button>} />
       ))}
@@ -76,6 +77,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
           <p>
             <strong className="font-semibold">Remove {removing === "everyone" ? "everyone" : removing.label}?</strong> The key changes at once, so they can’t open anything new here or load it again.
             Copies they already saved stay with them.
+            {removing !== "everyone" && removing.kind === "shop" && " AI agents can’t buy this any more, and ones that paid can’t download it again."}
             {removing === "everyone" && (sale || nextOwner) && " Any sale or offer of ownership ends too."}
             {removing === "everyone" && hasBuyers && " People who paid keep what they bought."}
             {fromAbove.length > 0 && " Whoever can open the folder above can still open this. Remove them there."}

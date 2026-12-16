@@ -13,6 +13,9 @@ use soroban_sdk::{
 use crate::{history::fold, *};
 
 const NOW: u64 = 1_800_000_000;
+/// How many random stories to try, and how long each is.
+const STORIES: u64 = 12;
+const STEPS: u32 = 70;
 
 struct World {
     env: Env,
@@ -76,6 +79,31 @@ impl World {
     }
 }
 
+/// Holds the key that gives the second signature.
+struct Guardian {
+    keys: ExpandedSigningKey<MlDsa44>,
+    public: BytesN<1312>,
+}
+
+impl Guardian {
+    fn new(w: &World) -> Self {
+        let keys = ExpandedSigningKey::<MlDsa44>::from_seed(&[3; 32].into());
+        let public: [u8; 1312] = keys.verifying_key().encode().into();
+        Guardian { keys, public: BytesN::from_array(&w.env, &public) }
+    }
+
+    fn fingerprint(&self, w: &World) -> BytesN<32> {
+        w.env.crypto().sha256(&self.public.clone().into()).into()
+    }
+
+    fn approve(&self, w: &World, id: &Id, action: Action) -> Approval {
+        let history = w.drive.view(id, &w.owner).folder.history;
+        let message = fold(&w.env, &history, action.to_xdr(&w.env)).to_array();
+        let signature = self.keys.sign_deterministic(&message, b"meridio").unwrap();
+        Approval { key: self.public.clone(), signature: BytesN::from_array(&w.env, &signature.encode().into()) }
+    }
+}
+
 /// The contract's own error from a call that should fail.
 macro_rules! refused {
     ($call:expr) => {
@@ -92,7 +120,7 @@ fn only_named_people_get_in() {
     assert_eq!(w.role(&id, &w.owner), Role::Owner);
     assert_eq!(w.role(&id, &friend), Role::Viewer);
     assert_eq!(w.role(&id, &stranger), Role::None);
-    assert_eq!(refused!(w.drive.try_commit(&friend, &id, &1, &w.hash(2))), Error::NotAllowed);
+    assert_eq!(refused!(w.drive.try_commit(&friend, &id, &1, &w.key(&id), &w.hash(2))), Error::NotAllowed);
 }
 
 #[test]
@@ -101,11 +129,27 @@ fn two_people_cannot_overwrite_each_other() {
     let id = w.top(1);
     let editor = w.someone();
     w.share(&id, &editor, Role::Editor, None);
-    w.drive.commit(&editor, &id, &1, &w.hash(2));
-    assert_eq!(refused!(w.drive.try_commit(&w.owner, &id, &1, &w.hash(3))), Error::Stale);
-    w.drive.commit(&w.owner, &id, &2, &w.hash(3));
+    w.drive.commit(&editor, &id, &1, &w.key(&id), &w.hash(2));
+    assert_eq!(refused!(w.drive.try_commit(&w.owner, &id, &1, &w.key(&id), &w.hash(3))), Error::Stale);
+    w.drive.commit(&w.owner, &id, &2, &w.key(&id), &w.hash(3));
     let folder = w.drive.view(&id, &w.owner).folder;
     assert_eq!((folder.version, folder.content), (3, w.hash(3)));
+}
+
+#[test]
+fn a_document_has_to_be_locked_with_todays_key() {
+    let w = World::new();
+    let id = w.top(1);
+    let friend = w.someone();
+    w.share(&id, &friend, Role::Viewer, None);
+    let old = w.key(&id);
+    assert_eq!(w.drive.view(&id, &friend).folder.lock, w.hash(0));
+    // Somebody is removed while a save is on its way.
+    w.revoke(&id, &friend);
+    assert_eq!(refused!(w.drive.try_commit(&w.owner, &id, &1, &old, &w.hash(2))), Error::Stale);
+    let new = w.key(&id);
+    w.drive.commit(&w.owner, &id, &1, &new, &w.hash(2));
+    assert_eq!(w.drive.view(&id, &w.owner).folder.lock, new);
 }
 
 #[test]
@@ -166,11 +210,10 @@ fn folders_inside_take_people_from_above() {
     assert_eq!(w.role(&deep, &friend), Role::Editor);
     assert_eq!(w.role(&closed, &friend), Role::None);
     assert_eq!(w.role(&closed, &w.owner), Role::Owner);
-    let [deep_key, closed_key] = [w.key(&deep), w.key(&closed)];
+    let deep_key = w.key(&deep);
     w.revoke(&top, &friend);
     assert_eq!(w.role(&deep, &friend), Role::None);
     assert_ne!(w.key(&deep), deep_key);
-    assert_eq!(w.key(&closed), closed_key);
 }
 
 #[test]
@@ -303,7 +346,7 @@ fn rules_let_people_look_but_not_touch() {
     let token = w.token(&holder, 10);
     w.drive.set_rule(&w.owner, &id, &Rule::Holds(token.address.clone(), 10), &None);
     assert_eq!(w.role(&id, &holder), Role::Viewer);
-    assert_eq!(refused!(w.drive.try_commit(&holder, &id, &1, &w.hash(2))), Error::NotAllowed);
+    assert_eq!(refused!(w.drive.try_commit(&holder, &id, &1, &w.key(&id), &w.hash(2))), Error::NotAllowed);
     token.transfer(&holder, &stranger, &1);
     assert_eq!(w.role(&id, &holder), Role::None);
     let today = w.key(&id);
@@ -431,18 +474,9 @@ fn guarded_folders_need_a_second_signature() {
     let top = w.top(1);
     let id = w.inside(&top, 2, true);
     let friend = w.someone();
-    let keys = ExpandedSigningKey::<MlDsa44>::from_seed(&[3; 32].into());
-    let public: [u8; 1312] = keys.verifying_key().encode().into();
-    let public = BytesN::from_array(&w.env, &public);
-    let fingerprint: BytesN<32> = w.env.crypto().sha256(&public.clone().into()).into();
-    w.drive.guard(&w.owner, &top, &Some(fingerprint.clone()), &None);
-
-    let approve = |id: &Id, action: Action| {
-        let history = w.drive.view(id, &w.owner).folder.history;
-        let message = fold(&w.env, &history, action.to_xdr(&w.env)).to_array();
-        let signature = keys.sign_deterministic(&message, b"meridio").unwrap();
-        Approval { key: public.clone(), signature: BytesN::from_array(&w.env, &signature.encode().into()) }
-    };
+    let guard = Guardian::new(&w);
+    w.drive.guard(&w.owner, &top, &Some(guard.fingerprint(&w)), &None);
+    let approve = |id: &Id, action: Action| guard.approve(&w, id, action);
     let grant = w.grant(Role::Viewer, None);
     let share = |approval| w.drive.try_share(&w.owner, &id, &friend, &grant, &approval);
     assert_eq!(refused!(share(None)), Error::NeedsApproval);
@@ -473,7 +507,7 @@ fn the_history_can_be_replayed() {
     };
     let id = w.top(1);
     collect();
-    w.drive.commit(&w.owner, &id, &1, &w.hash(2));
+    w.drive.commit(&w.owner, &id, &1, &w.key(&id), &w.hash(2));
     collect();
     let friend = w.someone();
     w.share(&id, &friend, Role::Viewer, None);
@@ -483,7 +517,7 @@ fn the_history_can_be_replayed() {
 
     let folder = w.drive.view(&id, &w.owner).folder;
     let replay = |entries: &Vec<(u32, Entry)>| {
-        entries.iter().fold(w.hash(0), |history, (_, entry)| fold(&w.env, &history, entry.to_xdr(&w.env)))
+        entries.iter().fold(id.clone(), |history, (_, entry)| fold(&w.env, &history, entry.to_xdr(&w.env)))
     };
     assert_eq!((folder.entries, entries.len()), (4, 4));
     assert_eq!(entries.iter().map(|(number, _)| number).collect::<std::vec::Vec<_>>(), [1, 2, 3, 4]);
@@ -497,7 +531,7 @@ fn nobody_can_act_for_somebody_else() {
     let w = World::new();
     let id = w.top(1);
     w.env.set_auths(&[]);
-    assert!(w.drive.try_commit(&w.owner, &id, &1, &w.hash(2)).is_err());
+    assert!(w.drive.try_commit(&w.owner, &id, &1, &w.key(&id), &w.hash(2)).is_err());
     assert!(w.drive.try_share(&w.owner, &id, &w.someone(), &w.grant(Role::Viewer, None), &None).is_err());
     assert!(w.drive.try_lock(&w.owner, &id).is_err());
     assert!(w.drive.try_buy(&w.owner, &id, &1, &0).is_err());
@@ -594,4 +628,152 @@ fn a_folder_can_start_with_its_first_guest() {
     w.drive.guard(&w.owner, &parent, &Some(w.hash(7)), &None);
     assert_eq!(refused!(make(&w.owner, 4)), Error::NeedsApproval);
     assert_eq!(refused!(w.drive.try_view(&w.hash(4), &w.owner)), Error::NotFound);
+}
+
+#[test]
+fn an_earlier_owner_cannot_know_the_key_of_folders_inside() {
+    let w = World::new();
+    let parent = w.top(1);
+    let alone = w.inside(&parent, 2, false);
+    let team = w.inside(&parent, 3, false);
+    let theirs = w.top(4);
+    w.drive.share_team(&w.owner, &theirs, &team, &w.grant(Role::Viewer, None), &None);
+    let next = w.someone();
+    let before = [w.key(&alone), w.key(&theirs)];
+    w.drive.offer_ownership(&w.owner, &parent, &next, &w.hash(8), &None);
+    w.drive.accept_ownership(&next, &parent);
+    assert_eq!(w.role(&alone, &w.owner), Role::None);
+    assert_ne!(w.key(&alone), before[0], "folder inside");
+    assert_ne!(w.key(&theirs), before[1], "folder shared with a team inside");
+}
+
+#[test]
+fn a_new_purchase_never_brings_back_a_past_buyers_key() {
+    let w = World::new();
+    let id = w.top(1);
+    let [first, second] = [w.someone(), w.someone()];
+    let token = w.token(&first, 100);
+    token.transfer(&first, &second, &50);
+    let offer = Offer { token: token.address.clone(), price: 10, days: 1, payees: vec![&w.env, Payee { to: w.owner.clone(), share: 10_000 }] };
+    w.drive.sell(&w.owner, &id, &offer, &None);
+    let morning = NOW / DAY * DAY + 3600;
+    w.env.ledger().set_timestamp(morning);
+    w.drive.buy(&first, &id, &10, &1);
+    w.env.ledger().set_timestamp(morning + DAY - 1);
+    let last_seen = w.key(&id);
+    w.env.ledger().set_timestamp(morning + DAY + 60);
+    assert_eq!(w.role(&id, &first), Role::None);
+    w.drive.buy(&second, &id, &10, &1);
+    assert_ne!(w.key(&id), last_seen);
+}
+
+#[test]
+fn a_guard_cannot_be_walked_around() {
+    let w = World::new();
+    let [secret, team] = [w.top(1), w.top(2)];
+    let thief = w.someone();
+    // Offered before the guard, so it never had a second signature.
+    w.drive.offer_ownership(&w.owner, &secret, &thief, &w.hash(8), &None);
+    let guard = Guardian::new(&w);
+    w.drive.guard(&w.owner, &secret, &Some(guard.fingerprint(&w)), &None);
+    assert_eq!(refused!(w.drive.try_accept_ownership(&thief, &secret)), Error::NeedsApproval);
+
+    let grant = w.grant(Role::Viewer, None);
+    let share = || w.drive.try_share_team(&w.owner, &secret, &team, &grant, &Some(guard.approve(&w, &secret, Action::SharedWithTeam(team.clone(), grant.clone()))));
+    // Anyone let into an unguarded team would be in this folder too.
+    assert_eq!(refused!(share()), Error::UnguardedTeam);
+    w.drive.guard(&w.owner, &team, &Some(guard.fingerprint(&w)), &None);
+    assert_eq!(share(), Ok(Ok(())));
+    assert_eq!(refused!(w.drive.try_share(&w.owner, &team, &thief, &grant, &None)), Error::NeedsApproval);
+    assert_eq!(w.role(&secret, &thief), Role::None);
+}
+
+#[test]
+fn two_folders_never_share_a_history() {
+    let w = World::new();
+    let home = Home::Top(w.owner.clone(), w.hash(0));
+    for n in [1, 2] {
+        w.drive.create(&w.owner, &w.hash(n), &home, &false, &w.hash(5));
+    }
+    let history = |n| w.drive.view(&w.hash(n), &w.owner).folder.history;
+    assert_ne!(history(1), history(2));
+}
+
+/// Thousands of random changes, and after each one the promise that everything rests on: whoever can't open a folder
+/// now has never seen the key it uses now.
+#[test]
+fn nobody_without_access_ever_knows_the_key() {
+    use std::{collections::HashSet, format, vec::Vec as List};
+    for seed in 1..=STORIES {
+        let w = World::new();
+        w.env.cost_estimate().budget().reset_unlimited();
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut pick = |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        let mut now = NOW / DAY * DAY;
+        w.env.ledger().set_timestamp(now);
+        let people: List<Address> = (0..4).map(|_| w.someone()).collect();
+        let token = w.token(&people[0], 1_000_000);
+        for person in &people[1..] {
+            token.transfer(&people[0], person, &200_000);
+        }
+        let mut ids: List<Id> = List::new();
+        let mut seen: HashSet<(usize, usize, [u8; 32])> = HashSet::new();
+        for step in 0..STEPS {
+            let by = people[pick(4) as usize].clone();
+            let who = people[pick(4) as usize].clone();
+            let some = |n: u64, ids: &List<Id>| ids[n as usize % ids.len()].clone();
+            let (a, b) = (pick(64), pick(64));
+            let until = (pick(2) == 0).then(|| now + (1 + pick(4)) * DAY);
+            let grant = w.grant([Role::Viewer, Role::Editor, Role::Manager][pick(3) as usize], until);
+            let mut action = std::string::String::from("create");
+            if ids.len() < 3 || (ids.len() < 7 && pick(5) == 0) {
+                let id = w.hash(ids.len() as u8 + 1);
+                let home = if ids.is_empty() || pick(2) == 0 { Home::Top(by.clone(), w.hash(0)) } else { Home::Inside(some(a, &ids)) };
+                if w.drive.try_create(&by, &id, &home, &(pick(2) == 0), &w.hash(99)) == Ok(Ok(())) {
+                    ids.push(id);
+                }
+            } else {
+                let (id, other) = (some(a, &ids), some(b, &ids));
+                let kind = pick(11);
+                action = format!("{kind}");
+                let none = vec![&w.env];
+                match kind {
+                    0 | 1 => drop(w.drive.try_share(&by, &id, &who, &grant, &None)),
+                    2 => drop(w.drive.try_share_team(&by, &id, &other, &grant, &None)),
+                    3 => drop(w.drive.try_revoke(&by, &id, &vec![&w.env, who], &vec![&w.env])),
+                    4 => drop(w.drive.try_revoke(&by, &id, &none, &vec![&w.env, other])),
+                    5 => drop(w.drive.try_relocate(&by, &id, &other, &None)),
+                    6 => drop(w.drive.try_offer_ownership(&by, &id, &who, &w.hash(8), &None)),
+                    7 => people.iter().for_each(|person| drop(w.drive.try_accept_ownership(person, &id))),
+                    8 => {
+                        let payees = vec![&w.env, Payee { to: by.clone(), share: 10_000 }];
+                        let days = 1 + pick(3) as u32;
+                        drop(w.drive.try_sell(&by, &id, &Offer { token: token.address.clone(), price: 1, days, payees }, &None));
+                        drop(w.drive.try_buy(&who, &id, &1, &days));
+                    }
+                    9 => drop(w.drive.try_lock(&by, &id)),
+                    _ => {
+                        now += (1 + pick(3)) * DAY;
+                        w.env.ledger().set_timestamp(now);
+                    }
+                }
+            }
+            for (f, id) in ids.iter().enumerate() {
+                for (p, person) in people.iter().enumerate() {
+                    let view = w.drive.view(id, person);
+                    let known = (f, p, view.key.to_array());
+                    if view.access.role == Role::None {
+                        assert!(!seen.contains(&known), "seed {seed} step {step} action {action}: person {p} knows the key of folder {f}");
+                    } else {
+                        seen.insert(known);
+                    }
+                }
+            }
+        }
+    }
 }

@@ -2,13 +2,16 @@
 //!
 //! The keys themselves are too large to keep here, so they live on IPFS. The fingerprint is their IPFS address, which
 //! means nobody can swap them for others.
+//!
+//! It also leads a second passkey or wallet to the account it was added to.
 
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractevent, contractimpl, contracttype, Address, Bytes, BytesN, Env, String};
+use soroban_sdk::{contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env, String, Symbol};
 
 const MIN_NAME: u32 = 3;
 const MAX_NAME: u32 = 24;
+const MAX_LOCK: u32 = 128;
 
 const LEDGERS_PER_DAY: u32 = 24 * 60 * 60 / 5;
 /// Data that nobody uses for this long is archived. Stellar brings it back by itself the next time it's needed.
@@ -23,10 +26,19 @@ pub struct Profile {
     pub name: String,
 }
 
+/// Where an added owner belongs. `lock` holds the person's secret, and only that owner can open it.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    pub account: Address,
+    pub lock: Bytes,
+}
+
 #[contracttype]
 enum Data {
     Name(String),
     Profile(Address),
+    Way(BytesN<32>),
 }
 
 #[contractevent]
@@ -46,6 +58,8 @@ pub enum Error {
     NameTaken = 2,
     AlreadyNamed = 3,
     NotFound = 4,
+    /// Another account uses this finder, or the lock is too long.
+    BadWay = 5,
 }
 
 #[contract]
@@ -85,6 +99,32 @@ impl DirectoryContract {
 
     pub fn profile(env: Env, account: Address) -> Option<Profile> {
         env.storage().persistent().get(&Data::Profile(account))
+    }
+
+    /// Called by an account when it gets another owner. `finder` is a public key that only the owner can work out, and
+    /// `proof` is its signature. Without that, anybody could take a finder they saw here and lead its owner astray.
+    pub fn remember(env: Env, account: Address, finder: BytesN<32>, lock: Bytes, proof: BytesN<64>) -> Result<(), Error> {
+        account.require_auth();
+        let meant = (Symbol::new(&env, "way"), env.ledger().network_id(), env.current_contract_address(), account.clone(), lock.clone());
+        env.crypto().ed25519_verify(&finder, &meant.to_xdr(&env), &proof);
+        if lock.len() > MAX_LOCK || Self::way(env.clone(), finder.clone()).is_some_and(|way| way.account != account) {
+            return Err(Error::BadWay);
+        }
+        let (store, entry) = (env.storage().persistent(), Data::Way(finder));
+        store.set(&entry, &Way { account, lock });
+        store.extend_ttl(&entry, RENEW_BELOW, KEEP_FOR);
+        Ok(())
+    }
+
+    pub fn forget(env: Env, account: Address, finder: BytesN<32>) -> Result<(), Error> {
+        account.require_auth();
+        Self::way(env.clone(), finder.clone()).filter(|way| way.account == account).ok_or(Error::NotFound)?;
+        env.storage().persistent().remove(&Data::Way(finder));
+        Ok(())
+    }
+
+    pub fn way(env: Env, finder: BytesN<32>) -> Option<Way> {
+        env.storage().persistent().get(&Data::Way(finder))
     }
 
     /// Anyone can keep a name from being archived.

@@ -1,6 +1,7 @@
 import { type Blocks, MAX_BLOCK } from "./blocks.ts";
 import { type BoxKeys, lockFor, unlock } from "./boxes.ts";
 import { type Bytes, concat, fromBase64Url, toBase64Url, utf8 } from "./bytes.ts";
+import { DriveError } from "./client/errors.ts";
 import type { Content } from "./content.ts";
 import { derive, seal, unseal } from "./crypto.ts";
 
@@ -28,7 +29,7 @@ export interface ChildRecord {
   id: string;
   kind: FolderKind;
   name: string;
-  /** Half A of that folder's key. It opens nothing without Half B, which the keeper guards. */
+  /** Half A of that folder's key. It opens nothing without the keepers' halves. */
   half: string;
 }
 
@@ -54,8 +55,10 @@ export interface Envelope {
   key: string;
   /** The key itself, locked for the owner, who can open the folder even if Meridio is gone. */
   owner: string;
-  /** Only on folders open to buyers or to a rule: the folder's id and Half A, locked for the keeper, since nobody is there to share it. */
-  open?: string;
+  /** The key again, once for every two keepers. Opening one takes Half A and both of their halves. Left out when nobody but the owner ever gets in. */
+  ways?: Ways;
+  /** Only on folders open to buyers or to a rule: the folder's id and Half A, locked for each keeper in turn, since nobody is there to share it. */
+  open?: string[];
   /** What anyone may read about a folder that is for sale. */
   listing?: Listing;
   body: string;
@@ -68,10 +71,33 @@ export interface Listing {
   bytes: number;
 }
 
-/** Both halves are needed. The keeper's half changes with `key` whenever somebody loses access. */
-export const joinHalves = (halfA: Uint8Array, halfB: Uint8Array): Bytes => derive(concat(halfA, halfB), "folder");
+/** The folder's key, locked once for each pair of keepers. */
+export type Ways = Record<string, string>;
 
-export interface WriteDocument extends Pick<Envelope, "folder" | "version" | "before" | "key" | "open" | "listing"> {
+/** What keepers gave, by their place in the list. */
+export type Halves = Map<number, Bytes>;
+
+const wayKey = (halfA: Bytes, one: Bytes, two: Bytes): Bytes => derive(concat(halfA, one, two), "folder/way");
+
+const pairs = (halves: Halves): { name: string; one: Bytes; two: Bytes }[] => {
+  const sorted = [...halves].sort(([a], [b]) => a - b);
+  return sorted.flatMap(([i, one], at) => sorted.slice(at + 1).map(([j, two]) => ({ name: `${i}+${j}`, one, two })));
+};
+
+/** Any two keepers are enough to open the folder, and one alone is worth nothing, to them or to anybody else. */
+export const lockWays = async (secret: Bytes, halfA: Bytes, halves: Halves): Promise<Ways> =>
+  Object.fromEntries(await Promise.all(pairs(halves).map(async ({ name, one, two }) => [name, toBase64Url(await seal(wayKey(halfA, one, two), secret))] as const)));
+
+export async function openWays(ways: Ways, halfA: Bytes, halves: Halves): Promise<Bytes> {
+  for (const { name, one, two } of pairs(halves)) {
+    const way = ways[name];
+    const secret = way && (await unseal(wayKey(halfA, one, two), fromBase64Url(way)).catch(() => undefined));
+    if (secret) return secret;
+  }
+  throw new DriveError("unavailable", "No two of these keepers' halves open the folder");
+}
+
+export interface WriteDocument extends Pick<Envelope, "folder" | "version" | "before" | "key" | "ways" | "open" | "listing"> {
   secret: Bytes;
   owner: Uint8Array;
   contents: Contents;

@@ -1,8 +1,9 @@
-import type { Branch, Folder } from "@meridio/core";
+import { type Branch, type Folder, formatAmount, isAddress, parseAmount } from "@meridio/core";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { drive, ownerSigner, useAction, useLoad } from "../lib/app.tsx";
+import { drive, network, ownerSigner, useAction, useLoad } from "../lib/app.tsx";
+import { tokenName } from "../lib/format.ts";
 import { usePerson } from "./ShareDialog.tsx";
-import { Button, Dialog, ErrorNote, Field, inputClass } from "./ui.tsx";
+import { Button, Dialog, ErrorNote, Field, inputClass, Picker } from "./ui.tsx";
 
 interface FormDialogProps {
   title: string;
@@ -117,6 +118,29 @@ export function GuardDialog({ folder: { id, name, guarded }, onClose }: { folder
           ? "After this, managers can let people in again, and one signature is enough."
           : "From then on, letting anyone in also needs a second, quantum-safe signature (ML-DSA) that only you can make. Managers can still remove people. Use it for what must stay private for decades."}
       </p>
+    </FormDialog>
+  );
+}
+
+export function SendMoneyDialog({ has, onClose }: { has: Record<string, bigint>; onClose: () => void }) {
+  const [token, setToken] = useState(network.usdc);
+  const [typed, setTyped] = useState("");
+  const [who, setWho] = useState("");
+  const to = who.trim();
+  const toAddress = isAddress(to);
+  const person = usePerson(toAddress ? "" : to);
+  const amount = parseAmount(typed);
+  const most = has[token] ?? 0n;
+  const fits = amount !== undefined && amount > 0n && amount <= most;
+  return (
+    <FormDialog title="Send money" action="Send" ready={fits && (toAddress || Boolean(person.found))} onSubmit={async () => drive.send(await ownerSigner(), token, to, amount!)} onClose={onClose}>
+      <Picker label="Currency" value={token} options={[[network.usdc, "USDC"], [network.xlm, "XLM"]]} onPick={setToken} />
+      <Field label="Amount" hint={<span aria-live="polite">{typed && !fits ? <span className="text-danger">Enter an amount up to {formatAmount(most)}.</span> : `You have ${formatAmount(most)} ${tokenName(token)}.`}</span>}>
+        <input className={inputClass} value={typed} onChange={(event) => setTyped(event.target.value)} inputMode="decimal" autoComplete="off" autoFocus />
+      </Field>
+      <Field label="To" hint={<span aria-live="polite">{toAddress ? "Check every character. A payment can’t be taken back." : to ? person.hint : "A Meridio name or a Stellar address."}</span>}>
+        <input className={inputClass} value={who} onChange={(event) => setWho(event.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} />
+      </Field>
     </FormDialog>
   );
 }

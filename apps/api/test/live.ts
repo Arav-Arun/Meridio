@@ -2,8 +2,9 @@
 // It uses the same client as the website, so whatever passes here works there.
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Chain, rescue, Role, sharingOf, viewAs } from "@meridio/core";
 import { Library, prepare, understand } from "../../../packages/assistant/src/index.ts";
-import { connect, DAY, memory, network, now, refused, step, tag, text, verifiedHistory, wallet } from "./live-helpers.ts";
+import { connect, DAY, memory, network, now, refused, removePerson, step, tag, text, verifiedHistory, wallet } from "./live-helpers.ts";
 
 const [ana, rahul] = [connect(), connect()];
 const [anaKey, rahulKey] = [await wallet(), await wallet()];
@@ -38,6 +39,14 @@ const shared = await step("Rahul finds it", async () => {
   throw new Error("The indexer didn't pick up the shared file in time");
 });
 assert.equal(shared.folder.name, "Offer letter.txt");
+await step("Stellar doesn't say that it was Rahul, and only Ana can tell", async () => {
+  const { people } = await sharingOf({ chain: new Chain(network) }, shared.folder.id);
+  assert.equal((await viewAs({ chain: new Chain(network) }, shared.folder.id, friend.account)).access.role, Role.None);
+  assert.equal(people.length, 1);
+  assert(people[0]![0].startsWith("G"));
+  const { members } = await ana.accessList(shared.folder.id);
+  assert.deepEqual(members.map(({ id, account }) => [id, account]), [[people[0]![0], friend.account]]);
+});
 const received = await step("Rahul opens it", async () => {
   const { files } = await rahul.page(shared.folder.id);
   assert.equal(files.length, 1);
@@ -86,7 +95,7 @@ assert.equal((await ana.page(work.id)).files.length, 3);
 await step("Ana removes everyone", () => ana.unshareEveryone(work.id));
 await assert.rejects(rahul.page(work.id), refused("no-access"));
 console.log("✓ Rahul can't open the folder any more");
-await step("Ana removes Rahul from the letter", () => ana.unshare(shared.folder.id, [{ id: friend.account, kind: "person" }]));
+await step("Ana removes Rahul from the letter", () => removePerson(ana, shared.folder.id, friend));
 await assert.rejects(rahul.download(received), refused("no-access"));
 
 const link = await step("Ana makes a link", () => ana.shareByLink({ folder: work.id, file: notes.id }, { role: "viewer", until: now() + DAY }));
@@ -182,8 +191,15 @@ await step("Team membership grants access and revoking membership ends it", asyn
   const entry = history.entries.find((entry) => entry.action.tag === "SharedWithTeam");
   assert(history.genuine && entry);
   evidence.push({ case: "Team share", tx: entry.tx, folder: drafts.id });
-  await ana.unshare(team.id, [{ id: friend.account, kind: "person" }]);
+  await removePerson(ana, team.id, friend);
   await assert.rejects(rahul.page(drafts.id), refused("no-access"));
+});
+await step("Ana's backup opens with her recovery key alone, and with no other", async () => {
+  const file = new Uint8Array(await (await ana.backup()).arrayBuffer());
+  const { files } = await rescue(file, ana.recoveryKey());
+  const draft = files.find(({ path, name }) => [...path, name].join("/") === "Drafts/Readme.txt");
+  assert.equal(await (await draft!.load()).text(), "Studio draft");
+  await assert.rejects(rescue(file, rahul.recoveryKey()));
 });
 console.log("Everything worked.");
 console.log(JSON.stringify({ network: "Stellar testnet", seller: ana.me, buyer: rahul.me, evidence }));

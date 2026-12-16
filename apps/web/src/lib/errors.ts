@@ -17,12 +17,18 @@ const PROBLEMS: Record<DriveErrorCode, Problem> = {
   refused: { title: "Stellar refused this", detail: "Your access may have changed. Reload the folder and try again." },
   stale: { title: "Something changed while you were looking", detail: "Check it again and retry." },
   "no-access": { title: "You can’t open this", detail: "It isn’t shared with you, or your access ended. Ask its owner." },
+  "not-yours": { title: "The assistant can only change your own folders", detail: "This one belongs to somebody else. You can still change it yourself." },
   "not-found": { title: "Nothing here", detail: "It may have been deleted, or the link is incomplete." },
   "no-such-person": { title: "Nobody here has that name", detail: "Check the spelling, or ask them to set up Meridio first." },
   "name-taken": { title: "That name is taken", detail: "Try another one." },
   "signed-out": { title: "You’re signed out", detail: "Sign in again to continue." },
-  "wrong-keys": { title: "This sign-in doesn’t match your files", detail: "Use the passkey or wallet that you first signed in with. Your files are safe." },
+  "wrong-keys": { title: "This sign-in doesn’t match your files", detail: "Use a passkey or wallet that’s linked to this account. Your files are safe." },
   "too-little": { title: "Not enough money in your account", detail: "Add some in Settings and try again." },
+  "cannot-receive": { title: "That address can’t receive this", detail: "It has to exist on Stellar and accept this token first. Nothing was sent." },
+  "already-linked": { title: "That’s already linked", detail: "It opens this account already." },
+  "too-many-owners": { title: "Five is the most", detail: "Remove a way to sign in before you add another." },
+  "has-own-drive": { title: "That one already has its own drive", detail: "Linking it here would hide the files in that drive. Use another wallet or a new passkey." },
+  "in-use": { title: "You just approved with the one you’re removing", detail: "Sign in with another one first, then remove it." },
   cancelled: { title: "Cancelled", detail: "Nothing was changed." },
 };
 
@@ -36,6 +42,7 @@ const REASONS: Record<number, Problem> = {
   9: { title: "This isn’t for sale any more", detail: "Ask the seller." },
   10: { title: "The seller just changed the offer", detail: "Reload the page to see the new one." },
   11: { title: "This folder has extra protection", detail: "Only the owner can let people in." },
+  12: { title: "This folder has extra protection", detail: "Turn it on for the team too, because its members get in here." },
 };
 
 export function explain(error: unknown): Problem {

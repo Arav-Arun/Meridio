@@ -137,8 +137,10 @@ pub fn key(env: &Env, id: &Id, folder: &Folder) -> Result<BytesN<32>, Error> {
         let teams = store::teams(env, id);
         parts.extend_from_array(&last_ended(&teams, now).to_be_bytes());
         for team in teams.keys() {
+            let members = store::folder(env, &team)?;
             parts.append(&team.clone().into());
-            parts.extend_from_array(&store::folder(env, &team)?.turn.to_be_bytes());
+            parts.extend_from_array(&members.turn.to_be_bytes());
+            parts.append(&ownership(env, &team, &members)?);
             parts.extend_from_array(&last_ended(&store::people(env, &team), now).to_be_bytes());
         }
         // Nothing tells this contract that a buyer's time ran out or a token was sold, so these keys change daily.
@@ -147,7 +149,21 @@ pub fn key(env: &Env, id: &Id, folder: &Folder) -> Result<BytesN<32>, Error> {
         parts.extend_from_array(&sale_day(store::sold_until(env, id), now).to_be_bytes());
         Ok(())
     })?;
+    parts.append(&ownership(env, id, folder)?);
     Ok(env.crypto().sha256(&parts).into())
+}
+
+/// Changes whenever a folder gets another owner, even if that happened to one far above it that it takes nobody from.
+fn ownership(env: &Env, id: &Id, folder: &Folder) -> Result<Bytes, Error> {
+    let mut id = id.clone();
+    let mut folder = folder.clone();
+    while let Home::Inside(above) = folder.home {
+        folder = store::folder(env, &above)?;
+        id = above;
+    }
+    let mut parts: Bytes = id.into();
+    parts.extend_from_array(&folder.turn.to_be_bytes());
+    Ok(parts)
 }
 
 /// Visits the folder, then each folder above that it takes its people from.

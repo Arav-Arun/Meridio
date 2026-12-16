@@ -6,13 +6,18 @@ import type { Rule } from "../generated/drive.ts";
 import * as activity from "./activity.ts";
 import * as alone from "./alone.ts";
 import * as assistant from "./assistant.ts";
+import * as backup from "./backup.ts";
 import * as files from "./files.ts";
 import * as folders from "./folders.ts";
+import * as live from "./live.ts";
+import * as money from "./money.ts";
 import * as moving from "./moving.ts";
+import * as owners from "./owners.ts";
 import * as received from "./received.ts";
 import * as session from "./session.ts";
 import * as sharing from "./sharing.ts";
 import * as tree from "./tree.ts";
+import * as visiting from "./visiting.ts";
 import type { FileEntry, Folder, Member, NewSale, OwnerKey, OwnerSigner, Person, Place, Receipt, ShareTerms } from "./types.ts";
 
 export class Drive {
@@ -42,6 +47,10 @@ export class Drive {
   signOut = () => session.signOut(this.ctx);
   devices = () => session.devices(this.ctx);
   revokeDevice = (owner: OwnerSigner, id: string) => session.revokeDevice(this.ctx, owner, id);
+  /** The passkeys and wallets that can approve anything here. */
+  owners = () => owners.owners(this.ctx);
+  linkOwner = (current: OwnerSigner, added: OwnerKey) => owners.linkOwner(this.ctx, current, added);
+  removeOwner = (current: OwnerSigner, owner: owners.OwnerInfo) => owners.removeOwner(this.ctx, current, owner);
   claimName = async (name: string) => {
     const [me] = await Promise.all([session.claimName(this.ctx, name), folders.ensureHome(this.ctx)]);
     return me;
@@ -71,11 +80,15 @@ export class Drive {
   checkCopy = (file: FileEntry, copy: Blob) => files.checkCopy(this.ctx, file, copy);
 
   // Sharing. A single file is shared through a folder that holds only that file.
+  /** All of My drive in one encrypted file, and the key that opens it without Meridio. */
+  backup = () => backup.backup(this.ctx);
+  recoveryKey = () => backup.recoveryKey(this.ctx);
   findPerson = (who: string) => sharing.findPerson(this.ctx, who);
   share = (place: Place, who: Person, terms: ShareTerms) => sharing.share(this.ctx, place, who, terms);
   shareWithTeam = async (place: Place, team: string, terms: ShareTerms) => sharing.shareWithTeam(this.ctx, await this.shareable(place), team, terms);
   shareByLink = (place: Place, terms: ShareTerms) => sharing.shareByLink(this.ctx, place, terms);
   request = (what: string, who: Person, until: number | null) => sharing.request(this.ctx, what, who, until);
+  changeEnd = (id: string, member: Member, until: number) => sharing.changeEnd(this.ctx, id, member, until);
   unshare = (id: string, members: Pick<Member, "id" | "kind">[]) => sharing.unshare(this.ctx, id, members);
   unshareEveryone = (id: string) => sharing.unshareEveryone(this.ctx, id);
   accessList = (id: string) => sharing.accessList(this.ctx, id);
@@ -95,12 +108,13 @@ export class Drive {
   stopSelling = (id: string) => sharing.stopSelling(this.ctx, id);
   forSale = (id: string) => received.forSale(this.ctx, id);
   buy = (key: OwnerSigner, quote: Pick<received.ForSale, "id" | "price" | "token" | "days">) => received.buy(this.ctx, key, quote);
+  send = (key: OwnerSigner, token: string, who: string, amount: bigint) => money.send(this.ctx, key, token, who, amount);
   balance = (token: string) => this.ctx.chain.balance(token, this.ctx.session.account);
   topUp = () => this.ctx.api.topUp(this.ctx.session.account);
 
   // What others shared
   received = () => received.received(this.ctx);
-  openLink = (link: string) => received.openLink(this.ctx, link);
+  openLink = (link: string) => visiting.openLink(this.ctx, link);
 
   // The whole drive at once
   everything = () => tree.everything(this.ctx);
@@ -111,7 +125,8 @@ export class Drive {
   // Seeing and checking what happened
   activity = (id: string) => activity.activity(this.ctx, id);
   onReceipt = (listener: (receipt: Receipt) => void) => this.ctx.receipts.on(listener);
-  live = (ids: string[], changed: (what: string) => void) => this.ctx.api.live(this.ctx.session.account, ids, changed);
+  /** Calls back when one of these folders changed, or when somebody shared something with this person or took it back. */
+  live = (ids: string[], changed: () => void) => live.watch(this.ctx, ids, changed);
 
   /** Runs work with a key that can only do what was agreed to. See assistant.ts. */
   withAssistant = <T>(limit: assistant.Limit, work: (drive: Drive) => Promise<T>) =>
@@ -123,12 +138,19 @@ export class Drive {
   shareableId = async ({ folder, file }: Place): Promise<string> => (file ? (await alone.standIn(this.ctx, { folder, file })).id : folder);
 }
 
-export type { ActivityRow, KeyRequest } from "./api.ts";
+export type { ActivityRow, ShareRow } from "./api.ts";
+export { sharingOf, viewAs } from "./actors.ts";
+export { type Actor, type KeyAnswer, type KeyRequest, Keepers } from "./keepers.ts";
+export { rescue, type Rescued, type RescuedFile } from "./backup.ts";
+export { A_LINK, makePass, passesIn, THE_SHOP } from "./passes.ts";
+export { canChangeEnd } from "./sharing.ts";
+export { type FoundFile, type LinkFile, type OpenedLink, openTree, type Reader } from "./visiting.ts";
 export type { Activity, ActivityEntry } from "./activity.ts";
 export type { Limit } from "./assistant.ts";
 export { DriveError, isDriveError, type DriveErrorCode } from "./errors.ts";
 export type { NewFile } from "./files.ts";
 export type { Group } from "./moving.ts";
-export type { ForSale, LinkFile, OpenedLink, Received } from "./received.ts";
+export type { OwnerInfo } from "./owners.ts";
+export type { ForSale, Received } from "./received.ts";
 export type { Branch, SharedThing } from "./tree.ts";
 export * from "./types.ts";

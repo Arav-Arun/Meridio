@@ -35,6 +35,9 @@ export function Button({ variant, busy = false, className, children, disabled, t
   );
 }
 
+/** Two actions side by side. On a phone they share the width, so they never wrap. */
+export const ButtonPair = ({ children }: { children: ReactNode }) => <div className="flex gap-2 max-sm:*:flex-auto max-sm:*:px-2 max-sm:*:whitespace-nowrap">{children}</div>;
+
 interface DialogProps {
   title: string;
   onClose: () => void;

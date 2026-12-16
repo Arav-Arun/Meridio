@@ -40,6 +40,8 @@ pub struct NextOwner {
     pub account: Address,
     pub note: BytesN<32>,
     pub by: Address,
+    /// The folder's guard when the offer was made.
+    pub guard: Option<BytesN<32>>,
 }
 
 #[contracttype]

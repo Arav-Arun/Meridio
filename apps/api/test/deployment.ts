@@ -15,7 +15,7 @@ async function checkWeb() {
   const root = await request(web);
   const policy = root.headers.get("content-security-policy") ?? "";
   const origins = policy.split(";").find((line) => line.trim().startsWith("connect-src "))?.trim().split(/\s+/);
-  for (const host of [api, new URL(testnet.rpcUrl).origin]) assert(origins?.includes(host), `Browser policy blocks ${host}`);
+  for (const host of [api, ...[testnet.rpcUrl, ...testnet.keepers].map((url) => new URL(url).origin)]) assert(origins?.includes(host), `Browser policy blocks ${host}`);
   assert.match(root.headers.get("permissions-policy") ?? "", /microphone=\(self\)/);
   const html = await root.text();
   const script = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
@@ -68,7 +68,13 @@ async function checkApi() {
   console.log("Health, CORS and live updates passed at", api);
 }
 
-await Promise.all([checkWeb(), checkApi()]);
+async function checkKeepers() {
+  const keys = await Promise.all(testnet.keepers.map(async (url) => ((await (await request(url)).json()) as { boxes: string }).boxes));
+  assert.equal(new Set(keys).size, keys.length, "Two key services share a secret");
+  console.log("All three key services answer, each with a secret of its own");
+}
+
+await Promise.all([checkWeb(), checkApi(), checkKeepers()]);
 if (web === "https://meridioapp.xyz") {
   const path = "/start?next=%2Fdrive";
   const www = await fetch("https://www.meridioapp.xyz" + path, { redirect: "manual", signal: AbortSignal.timeout(15_000) });

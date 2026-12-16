@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PaymentPayload, PaymentRequired, PaymentRequirements } from "@x402/core/types";
-import { type Blocks, type Bytes, type Chain, ContractRefused, driveInterface, fromBase64Url, fromHex, type Network, readContent, readEnvelope, toBase64Url, toHex } from "@meridio/core";
+import { type BoxKeys, boxKeys, type Bytes, ContractRefused, driveInterface, type FoundFile, fromBase64Url, fromHex, type Network, openTree, passesIn, type Reader, readContent, readEnvelope, Role, type Sharing, toBase64Url, toHex } from "@meridio/core";
 import { Address, scValToNative, Transaction, xdr } from "@stellar/stellar-sdk";
-import type { Keeper, SoldFile } from "./keeper.ts";
 import type { Relayer } from "./relayer.ts";
 
 // x402 lets a program pay for a web address: it asks, hears the price, signs a payment, and asks again. We don't need
@@ -29,11 +28,9 @@ export class PaymentRefused extends Error {}
 
 interface Parts {
   network: Network;
-  chain: Pick<Chain, "drive">;
-  blocks: Pick<Blocks, "get">;
-  keeper: Pick<Keeper, "openSold">;
+  reader: Reader;
   relayer: Pick<Relayer, "call" | "isPayer">;
-  /** Signs the addresses that files are sent from. */
+  /** The shop's own keys come from this, and the addresses that files are sent from are signed with it. */
   secret: Bytes;
   /** Where the outside world finds this server. */
   publicUrl: string;
@@ -42,10 +39,17 @@ interface Parts {
 export class AgentShop {
   private readonly parts: Parts;
   private readonly name: PaymentRequirements["network"];
+  private readonly boxes: BoxKeys;
 
   constructor(parts: Parts) {
     this.parts = parts;
     this.name = parts.network.passphrase.startsWith("Test") ? "stellar:testnet" : "stellar:pubnet";
+    this.boxes = boxKeys(this.make("boxes"));
+  }
+
+  /** A seller locks a pass for this key. Without one, the shop can't open a folder any more than a stranger can. */
+  get publicKey(): Bytes {
+    return this.boxes.public;
   }
 
   get chainName(): PaymentRequirements["network"] {
@@ -54,14 +58,14 @@ export class AgentShop {
 
   /** The price of a folder, in the words of x402. Nothing if it isn't for sale to programs. */
   async quote(folder: string): Promise<PaymentRequired | undefined> {
-    const { chain, blocks, network, publicUrl } = this.parts;
+    const { reader: { chain, blocks }, network, publicUrl } = this.parts;
     const id = fromHex(folder, 32);
     const [sharing, view] = await Promise.all([chain.drive("sharing", { id }), chain.drive("view", { id, who: network.drive })]).catch(missing);
     const [offer] = sharing?.offer ?? [];
     // A payment over x402 goes to one account, and programs know these two kinds of money.
     if (!view || !offer || offer.payees.length !== 1 || ![network.usdc, network.xlm].includes(offer.token)) return undefined;
     const { listing } = await readEnvelope(blocks, new Uint8Array(view.folder.content), folder);
-    if (!listing) return undefined;
+    if (!listing || !(await this.passFor(sharing!))) return undefined;
     const size = `${listing.files} ${listing.files === 1 ? "file" : "files"}, ${listing.bytes} bytes`;
     const lasts = offer.days === 0 ? "Access never ends" : `Access lasts ${offer.days} days`;
     return {
@@ -84,11 +88,11 @@ export class AgentShop {
 
   /** Takes a signed payment and hands over the files. */
   async buy(folder: string, { accepts: [price] }: PaymentRequired, payment: PaymentPayload): Promise<Delivery> {
-    const { chain, network, keeper, relayer } = this.parts;
+    const { reader: { chain }, network, relayer } = this.parts;
     const { buyer, entry } = readPayment(payment, price!);
     if (relayer.isPayer(buyer)) throw new PaymentRefused("This account can't buy");
     // Opened before any money moves, so that nobody pays for something we can't hand over.
-    const files = await keeper.openSold(folder);
+    const files = await this.filesIn(folder);
     if (!files) throw new PaymentRefused("This isn't for sale any more");
     const { days, title } = price!.extra as { days: number; title: string };
     const id = fromHex(folder, 32);
@@ -101,22 +105,42 @@ export class AgentShop {
   }
 
   /** One file that was paid for. Stellar is asked each time, so the address stops working when access ends. */
-  async open(folder: string, file: string, buyer: string, pass: string): Promise<{ file: SoldFile["latest"]; pieces: AsyncGenerator<Bytes, void> } | undefined> {
-    const expected = Buffer.from(this.passFor(folder, buyer));
+  async open(folder: string, file: string, buyer: string, pass: string): Promise<{ file: FoundFile["latest"]; pieces: AsyncGenerator<Bytes, void> } | undefined> {
+    const expected = Buffer.from(this.ticketFor(folder, buyer));
     const given = Buffer.from(pass);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
-    const found = (await this.parts.keeper.openSold(folder, buyer))?.find(({ id }) => id === file);
-    return found && { file: found.latest, pieces: readContent(this.parts.blocks, found.latest) };
+    const { chain, blocks } = this.parts.reader;
+    if ((await chain.drive("view", { id: fromHex(folder, 32), who: buyer })).access.role === Role.None) return undefined;
+    const found = (await this.filesIn(folder))?.find(({ id }) => id === file);
+    return found && { file: found.latest, pieces: readContent(blocks, found.latest) };
   }
 
-  private describe(folder: string, buyer: string, { id, path, latest: { name, type, size, sha256 } }: SoldFile): Delivery["files"][number] {
-    const query = new URLSearchParams({ buyer, pass: this.passFor(folder, buyer) });
+  private describe(folder: string, buyer: string, { id, path, latest: { name, type, size, sha256 } }: FoundFile): Delivery["files"][number] {
+    const query = new URLSearchParams({ buyer, pass: this.ticketFor(folder, buyer) });
     return { name: [...path, name].join("/"), type, size, sha256: toHex(fromBase64Url(sha256)), url: `${this.parts.publicUrl}/x402/${folder}/files/${encodeURIComponent(id)}?${query}` };
   }
 
+  /** The pass that the seller gave the shop, if it's still there. */
+  private async passFor({ people }: Pick<Sharing, "people">) {
+    return (await passesIn(this.parts.reader.blocks, this.boxes, people))[0];
+  }
+
+  /** Opens the folder like any other guest: with the pass, and with two keepers that check it on Stellar. */
+  private async filesIn(folder: string): Promise<FoundFile[] | undefined> {
+    const { reader } = this.parts;
+    const held = await this.passFor(await reader.chain.drive("sharing", { id: fromHex(folder, 32) }));
+    if (!held) return undefined;
+    const { pass, about } = held;
+    return (await openTree(reader, { account: pass.address, boxes: pass.boxes, pass }, folder, fromBase64Url(about.half))).files;
+  }
+
   /** Only whoever paid is told this. It names the buyer, whose access on Stellar still decides. */
-  private passFor(folder: string, buyer: string): string {
-    return toBase64Url(new Uint8Array(createHmac("sha256", this.parts.secret).update(`meridio/v1/x402/${folder}/${buyer}`).digest()));
+  private ticketFor(folder: string, buyer: string): string {
+    return toBase64Url(this.make(`${folder}/${buyer}`));
+  }
+
+  private make(what: string): Bytes {
+    return new Uint8Array(createHmac("sha256", this.parts.secret).update(`meridio/v1/x402/${what}`).digest());
   }
 }
 

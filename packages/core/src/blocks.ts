@@ -51,19 +51,43 @@ export function fromCid(cid: string): Bytes {
 
 export class BlockMissing extends Error {}
 
-const GATEWAYS = ["https://ipfs.io/ipfs", "https://dweb.link/ipfs"];
+/** IPFS's public index of who has which block. */
+const INDEX = "https://delegated-ipfs.dev/routing/v1/providers";
+
+/** The public addresses that serve this block, whoever runs them. Nothing here depends on Meridio. */
+export async function whoHas(hash: Bytes, index = INDEX): Promise<string[]> {
+  const cid = toCid(hash);
+  const response = await fetch(`${index}/${cid}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+  // It answers 404 when nobody has it.
+  if (!response.ok) return [];
+  const { Providers } = (await response.json()) as { Providers: { Addrs?: string[] }[] | null };
+  const hosts = (Providers ?? []).flatMap(({ Addrs }) => Addrs ?? []).flatMap((address) => /^\/dns[46]?\/([a-z0-9.-]+)(?:\/tcp\/443)?\/(?:https|tls\/http)$/.exec(address)?.[1] ?? []);
+  return [...new Set(hosts)].map((host) => `https://${host}/ipfs/${cid}?format=raw`);
+}
+
+/** A block from this address, if that's what it really serves. */
+export async function fetchBlock(url: string, hash: Bytes): Promise<Bytes | undefined> {
+  try {
+    const response = await fetch(url, { headers: { accept: "application/vnd.ipld.raw" }, signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) return undefined;
+    const block = new Uint8Array(await response.arrayBuffer());
+    return same(await sha256(block), hash) ? block : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
- * Keeps blocks with our API, under their IPFS names. If it can't answer, public IPFS gateways are asked too. They have
- * the block only when our server, or anyone else with a copy, shares it on the IPFS network.
+ * Keeps blocks with our API, under their IPFS names. If it can't answer, whoever else has the block is asked, which
+ * needs nothing from us. Whatever comes back has to match its name.
  */
 export class RemoteBlocks implements Blocks {
   private readonly api: string;
-  private readonly gateways: string[];
+  private readonly index: string;
 
-  constructor(api: string, gateways = GATEWAYS) {
+  constructor(api: string, index = INDEX) {
     this.api = api;
-    this.gateways = gateways;
+    this.index = index;
   }
 
   async put(block: Bytes): Promise<Bytes> {
@@ -80,21 +104,12 @@ export class RemoteBlocks implements Blocks {
 
   async get(hash: Bytes): Promise<Bytes> {
     const cid = toCid(hash);
-    for (const place of [`${this.api}/blocks`, ...this.gateways]) {
-      const block = await this.try(`${place}/${cid}`, hash);
+    const ours = await fetchBlock(`${this.api}/blocks/${cid}`, hash);
+    if (ours) return ours;
+    for (const url of await whoHas(hash, this.index).catch(() => [])) {
+      const block = await fetchBlock(url, hash);
       if (block) return block;
     }
     throw new BlockMissing(`Nobody has the block ${cid}`);
-  }
-
-  private async try(url: string, hash: Bytes): Promise<Bytes | undefined> {
-    try {
-      const response = await fetch(url, { headers: { accept: "application/vnd.ipld.raw" }, signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) return undefined;
-      const block = new Uint8Array(await response.arrayBuffer());
-      return same(await sha256(block), hash) ? block : undefined;
-    } catch {
-      return undefined;
-    }
   }
 }

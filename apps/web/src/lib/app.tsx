@@ -5,7 +5,11 @@ import { type Connected, forgetWallet, loadSigner, rememberWallet, wasDismissed 
 
 /** Secrets and the search library, kept encrypted in this browser. */
 export const store = createDeviceStore();
-export const network = { ...testnet, deployer: import.meta.env.VITE_DEPLOYER || testnet.deployer };
+export const network = {
+  ...testnet,
+  deployer: import.meta.env.VITE_DEPLOYER || testnet.deployer,
+  keepers: import.meta.env.DEV ? ["/keepers/1", "/keepers/2", "/keepers/3"] : testnet.keepers,
+};
 const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
 export const drive = Drive.connect({ network, apiUrl, store });
 /** Where a program buys something over x402. */

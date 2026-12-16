@@ -2,7 +2,8 @@
 
 import type { ChildRecord, Contents, FileRecord } from "../document.ts";
 import { DriveError } from "./errors.ts";
-import { change, type Guest, lock, makeFolder, newRecord, open, type Report, relocate, together, view } from "./folders.ts";
+import { view } from "./actors.ts";
+import { change, type Guest, lock, makeFolder, newRecord, open, type Report, relocate, together } from "./folders.ts";
 import type { Context } from "./session.ts";
 import type { Place } from "./types.ts";
 

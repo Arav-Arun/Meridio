@@ -84,7 +84,7 @@ function SellForm({ place, name, onClose, onMade }: Props & { onMade: (id: strin
       <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Buyers can open it for</span><Picker label="How long it lasts" value={days} options={DAYS as readonly (readonly [number, string])[]} onPick={setDays} /></div>
       <Field label="Public title"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} /></Field>
       <Field label="Public description" hint="Anyone with the sale link can see the title and description. Change the title to keep the original name private."><textarea className={inputClass} rows={2} value={about} onChange={(event) => setAbout(event.target.value)} maxLength={300} /></Field>
-      <p className="rounded-xl bg-ticket p-3 text-sm">Meridio’s key service will hold the full key to this item so buyers can open it while you’re offline. If an AI agent buys it, our server opens the files to send them.</p>
+      <p className="rounded-xl bg-ticket p-3 text-sm">So that buyers can get in while you’re offline, any two of the three key services together can open this from now on. With one seller, Meridio’s shop gets access too and sends the files to AI agents that buy them. It’s in the list of people, and you can remove it.</p>
       <div className="flex flex-col gap-2 text-sm">
         <span className="font-medium">Split the money</span>
         {others.map((other, i) => (

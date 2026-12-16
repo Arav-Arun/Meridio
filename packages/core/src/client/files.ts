@@ -4,7 +4,8 @@ import type { Contents, FileRecord, FileVersion } from "../document.ts";
 import { Role } from "../generated/drive.ts";
 import { find, updateCopies } from "./alone.ts";
 import { DriveError } from "./errors.ts";
-import { change, lock, open, toFile, view } from "./folders.ts";
+import { view } from "./actors.ts";
+import { change, lock, open, toFile } from "./folders.ts";
 import type { Context } from "./session.ts";
 import type { FileEntry } from "./types.ts";
 

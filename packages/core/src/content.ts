@@ -53,7 +53,7 @@ export async function storeContent(blocks: Blocks, file: Blob, onProgress?: (don
   return { key: toBase64Url(raw), size: file.size, blocks: names, sha256: await fingerprint(file) };
 }
 
-export async function loadContent(blocks: Blocks, content: Content, type: string, onProgress?: (done: number) => void): Promise<Blob> {
+export async function loadContent(blocks: Pick<Blocks, "get">, content: Content, type: string, onProgress?: (done: number) => void): Promise<Blob> {
   const openPiece = await pieceOpener(blocks, content);
   const parts = await inOrder(content.blocks.length, onProgress, async (i) => new Blob([await openPiece(i)]));
   return new Blob(parts).slice(0, content.size, type);

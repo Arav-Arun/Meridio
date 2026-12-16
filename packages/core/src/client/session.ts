@@ -1,11 +1,19 @@
 import { type Bytes, fromHex, random, same, sha256, toHex } from "../bytes.ts";
 import { RemoteBlocks } from "../blocks.ts";
-import { accountAddress, accountInterface, authorize, type Call, Chain, directoryInterface, type Signer } from "../chain.ts";
+import { accountInterface, authorize, type Call, Chain, directoryInterface, driveInterface, passProof, type Signer } from "../chain.ts";
+import type { Halves } from "../document.ts";
+import type { Owner } from "../generated/account.ts";
+import type { Methods } from "../generated/drive.ts";
 import { type Identity, identityFrom, type SigningKey, signingKey } from "../identity.ts";
 import type { ChildRecord } from "../document.ts";
 import type { Network } from "../networks.ts";
+import { sameOwner, signedBy } from "../owners.ts";
 import { Api } from "./api.ts";
 import { DriveError } from "./errors.ts";
+import { Feed } from "./feed.ts";
+import { type Actor, Keepers } from "./keepers.ts";
+import { findAccount } from "./owners.ts";
+import type { Held } from "./passes.ts";
 import { Receipts } from "./receipts.ts";
 import type { DeviceStore, Me, OwnerKey, OwnerSigner, Person } from "./types.ts";
 
@@ -36,11 +44,22 @@ export class Context {
   readonly chain: Chain;
   readonly api: Api;
   readonly blocks: RemoteBlocks;
+  readonly keepers: Keepers;
+  readonly feed = new Feed(this);
   readonly receipts = new Receipts();
   readonly store: DeviceStore;
   /** Half A of every folder seen so far. */
   readonly halves = new Map<string, Bytes>();
-  readonly secrets = new Map<string, Promise<Bytes>>();
+  /** What the keepers gave for each key, so they're asked only once. */
+  readonly keeperHalves = new Map<string, Promise<Halves>>();
+  /** Passes others gave this person, by folder. */
+  readonly passes = new Map<string, Held[]>();
+  /** Who this person is in each folder. */
+  readonly actors = new Map<string, Promise<Actor>>();
+  /** Who each pass was made for, as far as this person may know. */
+  readonly labels = new Map<string, Promise<string | undefined>>();
+  /** Passes that are already accounts on Stellar. */
+  private readonly opened = new Set<string>();
   /** Folders picked for single files that don't have one on Stellar yet. */
   readonly planned = new Map<string, ChildRecord>();
   private current: Session | null = null;
@@ -50,6 +69,7 @@ export class Context {
     this.chain = new Chain(network);
     this.api = new Api(apiUrl);
     this.blocks = new RemoteBlocks(apiUrl);
+    this.keepers = new Keepers(network.keepers);
     this.store = store;
   }
 
@@ -75,9 +95,7 @@ export class Context {
   }
 
   private forget(): void {
-    this.halves.clear();
-    this.secrets.clear();
-    this.planned.clear();
+    for (const kept of [this.halves, this.keeperHalves, this.passes, this.actors, this.labels, this.planned]) kept.clear();
   }
 
   /** The same person and connections, but everything is signed with another key. */
@@ -91,6 +109,30 @@ export class Context {
   send(call: Call): Promise<string> {
     const { account, device } = this.session;
     return this.sendAs({ account, sign: async (payload) => keyProof(device, payload) }, call);
+  }
+
+  /** Calls the drive as somebody's pass or as the person themselves. */
+  async sendFrom<N extends keyof Methods>({ account, pass }: Actor, folder: string, method: N, args: Omit<Methods[N]["args"], "by">, says: string): Promise<string> {
+    const call: Call = { contract: this.chain.network.drive, method, args: driveInterface.args(method, { by: account, ...args } as never), says };
+    if (!pass) return this.send(call);
+    if (!this.opened.has(account) && !(await this.chain.hasAccount(account))) await this.api.openAccount(account, folder);
+    this.opened.add(account);
+    return this.sendAs({ account, sign: async (payload) => passProof(pass, payload) }, call);
+  }
+
+  /** Asks a passkey or wallet to approve. `not` is an owner that may not be the one who does. */
+  async sendAsOwner({ sign }: OwnerSigner, call: Call, { not, account = this.session.account }: { not?: Owner; account?: string } = {}): Promise<string> {
+    const owners = await this.chain.account(account, "owners");
+    const prove = async (payload: Bytes, says: string) => {
+      const signed = await sign(payload, says);
+      for (const [owner] of owners) {
+        if (!(await signedBy(owner, signed, payload))) continue;
+        if (not && sameOwner(owner, not)) throw new DriveError("in-use");
+        return { tag: "Owner" as const, values: [{ owner, signed }] as const };
+      }
+      throw new DriveError("wrong-keys", "This isn't an owner of the account");
+    };
+    return this.sendAs({ account, sign: prove }, call);
   }
 
   async sendAs(signer: Signer, call: Call): Promise<string> {
@@ -121,27 +163,31 @@ const keyProof = (key: SigningKey, payload: Bytes) =>
 
 const publicPart = ({ account, name, owner }: Me): Me => ({ account, name, owner });
 
-/** Signs in on this device. The owner approves once, and then this device's own key does the everyday work. */
+/** Signs in on this device. An owner approves once, and then this device's own key does the everyday work. */
 export async function signIn(ctx: Context, key: OwnerKey): Promise<Me> {
-  const address = accountAddress(ctx.chain.network, key.salt);
+  const { account: address, secret } = await findAccount(ctx, key);
   const device = signingKey(random(32));
   const until = BigInt(Math.floor(Date.now() / 1000) + DEVICE_DAYS * DAY);
-  if (!(await ctx.chain.exists(address))) {
+  const isNew = !(await ctx.chain.exists(address));
+  if (isNew) {
     if (!key.owner) throw new DriveError("not-found", "This passkey has no account here");
     // Nobody else can know a passkey made a moment ago, so its account can start with this device already in it.
-    await ctx.api.createAccount(key.salt, key.owner, key.owner.tag === "Passkey" ? { id: device.public, until } : undefined);
+    await ctx.api.createAccount(key.owner, key.owner.tag === "Passkey" ? { seed: key.origin.seed, device: device.public, until } : undefined);
   }
   // Somebody else made this account, so check that it really answers to this owner before trusting it.
-  const [owner, keys] = await Promise.all([ctx.chain.account(address, "owner"), ctx.chain.account(address, "keys")]);
-  if (key.owner && (owner.tag !== key.owner.tag || !same(owner.values[0], key.owner.values[0]))) throw new DriveError("wrong-keys", "This account has another owner");
+  const [owners, keys] = await Promise.all([ctx.chain.account(address, "owners"), ctx.chain.account(address, "keys")]);
+  const { owner } = key;
+  if (owner && !owners.some(([one]) => sameOwner(one, owner))) throw new DriveError("wrong-keys", "This account has another owner");
+  if (isNew && keys.some(([id]) => !same(id, device.public))) throw new DriveError("wrong-keys", "Somebody added a key of their own to this new account");
 
-  const identity = identityFrom(key.secret);
+  const identity = identityFrom(secret);
   const profile = await ctx.chain.directory("profile", { account: address });
   if (profile && !same(profile.keys, await sha256(identity.boxes.public))) {
     throw new DriveError("wrong-keys", "This wallet gave different keys than last time");
   }
-  if (!keys.some(([id]) => same(id, device.public))) await ctx.sendAs({ account: address, sign: key.sign }, addDevice(address, device.public, until));
-  const me = ctx.begin({ account: address, name: profile?.name ?? null, owner: owner.tag, identity, device });
+  if (!keys.some(([id]) => same(id, device.public))) await ctx.sendAsOwner(key, addDevice(address, device.public, until), { account: address });
+  if ((await ctx.chain.codeOf(address)) !== ctx.chain.network.accountCode) throw new DriveError("wrong-keys", "This account runs somebody else's code");
+  const me = ctx.begin({ account: address, name: profile?.name ?? null, owner: owner?.tag ?? "Passkey", identity, device });
   await save(ctx);
   return me;
 }
@@ -191,7 +237,7 @@ export async function revokeDevice(ctx: Context, owner: OwnerSigner, id: string)
   if (!(await devices(ctx)).some((device) => device.id === id && !device.current)) throw new DriveError("stale");
   await ctx.receipts.run("Revoke device key", async (report) => {
     const args = accountInterface.args("remove_key", { id: fromHex(id, 32) });
-    const tx = await ctx.sendAs({ account, sign: owner.sign }, {
+    const tx = await ctx.sendAsOwner(owner, {
       contract: account, method: "remove_key", args, says: `Remove device key ${id.slice(0, 8)} from my Meridio account.`,
     });
     report({ label: "Device key removed on Stellar", tx });
@@ -217,6 +263,7 @@ export async function signOut(ctx: Context): Promise<void> {
   const { account, device } = ctx.session;
   const args = accountInterface.args("remove_key", { id: device.public });
   await ctx.send({ contract: account, method: "remove_key", args, says: "Sign this device out." }).catch(() => undefined);
+  await ctx.feed.forget();
   await ctx.store.delete(savedAs(ctx));
   ctx.end();
 }

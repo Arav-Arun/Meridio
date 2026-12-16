@@ -50,8 +50,8 @@ export const spec = [${spec}];
     .replace(/export enum (\w+) \{([^}]*)\}/g, (_, type, values) => `export const ${type} = {${values.replace(/ = /g, ": ")}} as const;\nexport type ${type} = (typeof ${type})[keyof typeof ${type}];`)
     .replace(/\bBuffer\b/g, "Uint8Array")
     // The SDK really returns maps as lists of pairs, whatever its generated types say.
-    .replace(/\bMap<(\w+), (\w+)>/g, "[key: $1, value: $2][]")
     .replace(/\bOption<(\w+)>/g, "$1 | null")
+    .replace(/\bMap<(\w+), ([^<>]+)>/g, "[key: $1, value: $2][]")
     .replace(/\b[iu](32)\b/g, "number")
     .replace(/\b[iu](64|128)\b/g, "bigint")
     .replace(/\n{3,}/g, "\n\n");

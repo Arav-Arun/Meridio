@@ -1,4 +1,4 @@
-import { type Bytes, ethereumProof, fromHex, type OwnerSigner, sha256, toHex, utf8, walletMessage, walletSalt } from "@meridio/core";
+import { type Bytes, ethereumProof, fromHex, type OwnerSigner, sha256, toHex, utf8, walletMessage, walletOrigin } from "@meridio/core";
 import { type Connected, Dismissed, type Saved, UNLOCK, WalletProblem } from "./index.ts";
 
 interface Provider {
@@ -41,7 +41,7 @@ export async function connectEthereum({ info, provider }: EthereumWallet): Promi
   const owner = { tag: "Ethereum" as const, values: [fromHex(address.slice(2).toLowerCase(), 20)] as const };
   const saved = { kind: "ethereum" as const, owner: address, wallet: info.rdns, name: info.name };
   const secret = await sha256(fromHex(signature.slice(2).toLowerCase(), 65));
-  return { key: { owner, salt: await walletSalt(owner), secret, ...ethereumSigner(saved) }, saved };
+  return { key: { owner, origin: walletOrigin(owner), secret, ...ethereumSigner(saved) }, saved };
 }
 
 export const ethereumSigner = ({ owner, wallet, name }: Extract<Saved, { kind: "ethereum" }>): OwnerSigner => ({

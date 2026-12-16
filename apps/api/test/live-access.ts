@@ -14,11 +14,30 @@ await step("Three people get a drive", () =>
 const [friend, other] = await Promise.all([ana.findPerson(`rahul-${tag}`), ana.findPerson(`cara-${tag}`)]);
 
 /** The unencrypted part of a folder's newest document, as our server and anyone else can read it. */
-async function publicPart(id: string): Promise<{ open?: string; listing?: object }> {
+async function publicPart(id: string): Promise<{ open?: string[]; listing?: object }> {
   const { folder } = await new Chain(network).drive("view", { id: fromHex(id, 32), who: ana.me!.account });
-  return (await fetch(`${API}/blocks/${toCid(new Uint8Array(folder.content))}`)).json() as Promise<{ open?: string; listing?: object }>;
+  return (await fetch(`${API}/blocks/${toCid(new Uint8Array(folder.content))}`)).json() as Promise<{ open?: string[]; listing?: object }>;
 }
 const offerOf = { price, token: network.usdc, days: 30, payees: [{ to: ana.me!.account, percent: 100 }] };
+
+await step("A folder opens with any two keepers, and saves with two as well", async () => {
+  const folder = await ana.createFolder(ana.home, "Sturdy");
+  await ana.upload(folder.id, [text("Still here", "Note.txt")]);
+  await ana.share({ folder: folder.id }, friend, { ...viewer, role: "editor" });
+  for (const down of [0, 1, 2]) {
+    const keepers = network.keepers.map((url, i) => (i === down ? "http://localhost:1" : url));
+    const phone = connect(memory(), { ...network, keepers });
+    await phone.signIn(rahulKey);
+    const [note] = (await phone.page(folder.id)).files;
+    assert.equal(await (await phone.download(note!)).text(), "Still here");
+    await phone.upload(folder.id, [text("Added", `Without ${down}.txt`)]);
+  }
+  assert.equal((await ana.page(folder.id)).files.length, 4);
+  const alone = connect(memory(), { ...network, keepers: [network.keepers[0]!, "http://localhost:1", "http://localhost:2"] });
+  await alone.signIn(rahulKey);
+  await assert.rejects(alone.page(folder.id), refused("unavailable"));
+  await ana.deleteFolder(folder);
+});
 
 await step("Deleting a folder ends access to what was shared inside it", async () => {
   const trip = await ana.createFolder(ana.home, "Trip");

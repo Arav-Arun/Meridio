@@ -16,3 +16,4 @@ soroban-sdk = { workspace = true, features = ["testutils"] }
 ed25519-dalek = "2"
 k256 = { version = "0.13", features = ["ecdsa"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
+meridio-directory = { path = "../directory" }

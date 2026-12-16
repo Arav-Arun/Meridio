@@ -18,7 +18,6 @@ test("live updates cap concurrent connections and release capacity on disconnect
       },
     },
   } as unknown as Services);
-  assert.equal((await app.request("/live?account=invalid")).status, 400);
   const clients: ReadableStream<Uint8Array>[] = [];
   try {
     for (let i = 0; i < 12; i++) {

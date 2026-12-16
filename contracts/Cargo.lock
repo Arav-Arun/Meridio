@@ -1185,6 +1185,7 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "k256",
+ "meridio-directory",
  "p256",
  "soroban-sdk",
 ]
@@ -1193,6 +1194,7 @@ dependencies = [
 name = "meridio-directory"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "soroban-sdk",
 ]
 

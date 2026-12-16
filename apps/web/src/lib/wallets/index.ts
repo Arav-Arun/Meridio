@@ -39,7 +39,7 @@ export async function rememberWallet(store: DeviceStore, saved: Saved): Promise<
 
 export const forgetWallet = (store: DeviceStore): Promise<void> => store.delete(NAME);
 
-/** The passkey or wallet that this person signed in with, for approvals a device can't give. */
+/** The passkey or wallet that this person signed in with here, for approvals a device can't give. */
 export async function loadSigner(store: DeviceStore): Promise<OwnerSigner> {
   const bytes = await store.get(NAME);
   if (!bytes) throw new WalletProblem("Sign in again to approve this.");

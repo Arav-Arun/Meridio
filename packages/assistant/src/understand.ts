@@ -67,7 +67,7 @@ const READERS: Reader[] = [
   [/^(?:stop sharing|unshare|lock) (.+)$/, ([, what]) => ({ do: "revoke", what: thing(what), people: [] })],
   [/^(?:revoke|remove|end|cancel|take away|stop) (?:(?:all|every)(?: of the)? |the )?access (?:to|for|from) (.+?)(?: (?:for|from) (.+))?$/, ([, what, who]) => ({ do: "revoke", what: thing(what), people: names(who) })],
   [/^(?:revoke|remove|end|cancel|take away|stop) (.+?)(?:'s|s'|') access(?: (?:to|from) (.+))?$/, ([, who, what]) => ({ do: "revoke", what: thing(what ?? EVERYTHING), people: names(who) })],
-  [/^(?:remove|kick) (.+?) (?:from|out of) (.+)$/, ([, who, what]) => ({ do: "revoke", what: thing(what), people: names(who) })],
+  [/^(?:remove|revoke|kick) (.+?) (?:from|out of) (.+)$/, ([, who, what]) => ({ do: "revoke", what: thing(what), people: names(who) })],
 
   [/^(?:ask (.+?) for|(?:ask|get) (.+?) to (?:send|give|share|upload|add)(?: me| us)?) (.+)$/, ([, who, sender, what], ending) => ({ do: "request", name: thing(what), person: names(who ?? sender)[0] ?? "", ...timed(ending) })],
   [/^(?:request|collect) (.+) from (.+)$/, ([, what, who], ending) => ({ do: "request", name: thing(what), person: names(who)[0] ?? "", ...timed(ending) })],

@@ -8,23 +8,25 @@ import { explorer } from "../lib/format.ts";
 
 import "./landing.css";
 
-/** Marks from Simple Icons, used to identify the technologies in Meridio. */
+/** Marks from Simple Icons and cryptocurrency-icons, used to identify the technologies in Meridio. */
 const TECHNOLOGIES = [
-  ["stellar", "Stellar", "Access rules", "A smart contract records who can open each folder, what they can do and when access ends."],
+  ["stellar", "Stellar", "Access rules", "A smart contract decides which keys can open each folder, what they can do and when access ends. It never learns who you shared with."],
   ["circle", "USDC by Circle", "Payments", "When a buyer pays, the same transaction splits the proceeds and grants access to the file."],
-  ["ipfs", "IPFS", "File addresses", "Your browser encrypts files in blocks, each named by its IPFS address, so it notices a changed one. In this demo, Meridio’s own server keeps the blocks."],
+  ["filecoin", "Filecoin", "Storage", "Two independent providers keep your encrypted files, and prove to a contract every day that they still have them. Each piece is named by its IPFS address, so your browser notices a changed one."],
   ["webauthn", "Passkeys", "Sign-in", "Your device signs approvals with a passkey. Your fingerprint or face stays on your device."],
 ] as const;
 
 const QUESTIONS = [
-  ["Do I need a wallet, or any crypto?", "A passkey is enough. You can also sign in with MetaMask or a Stellar wallet. Meridio covers network fees. To try buying a file, choose “Add test money” in Settings."],
+  ["Do I need a wallet, or any crypto?", "A passkey is enough. You can also use MetaMask or a Stellar wallet, and link several to one account. Meridio covers network fees. To try buying a file, choose “Add test money” in Settings."],
   ["How does my face open a Stellar account?", "Your device keeps a passkey, and your face unlocks it. That passkey owns a smart wallet on Stellar, so Stellar itself checks your approval. We never see your face or the key, and Apple or Google carries the passkey to your other devices."],
-  ["What if I lose my phone?", "Sign in with the same passkey on another device and everything is there. If you lose the passkey itself and every copy of it, nobody can open your files, and that includes us. Keep it in iCloud Keychain or Google Password Manager."],
-  ["Can you read my files?", "Your device encrypts file names and contents before uploading them. For files you sell or make available under a public rule, our key service holds the full key so it can grant access while you’re offline. Meridio warns you before you agree."],
+  ["What if I lose my phone?", "Sign in with the same passkey on another device, or with any other passkey or wallet you linked in Settings, and everything is there. You can also save a backup and a recovery key in Settings. They open your files even without your account. Lose all of it, and nobody can open your files, including us."],
+  ["Can you read my files?", "Your device encrypts file names and contents before uploading them. Three key services each guard a part of the key, and none of them can open anything alone. For files you sell or open by a rule, two of them together can, so people get in while you’re offline. Meridio tells you before you agree."],
+  ["Where are my files?", "Encrypted, with two storage providers on Filecoin and on our server. If our server is gone, your browser finds them through a public index and checks every piece against the hash on Stellar. The files themselves aren’t on a blockchain. This demo runs on test networks, so keep a copy of anything that matters."],
   ["Can the assistant do something I didn’t ask for?", "It shows you the plan first. Once you agree, it gets a key that works for that one job in those folders, for ten minutes. If it tried anything else, the contract on Stellar would refuse. Paying and giving folders away always need your own passkey."],
   ["How does an AI agent buy a file?", "It opens the same sale link a person would. The link answers with the price using x402, an open way for programs to pay. The agent signs one payment, and the contract on Stellar takes the money and lets it in within one transaction. It needs no account here. A sale split between several people can only be bought on the page."],
-  ["What happens when I remove someone?", "The key service stops issuing keys to them. They can keep any copies or keys they already saved, but they won’t get new versions."],
-  ["How is this different from an ordinary drive?", "Your device encrypts the files. Anyone can check the access rules on Stellar, including account addresses, roles and expiry dates. File names and contents stay off the public ledger."],
+  ["What happens when I remove someone?", "The key services stop giving them keys. They can keep any copies or keys they already saved, but they won’t get new versions."],
+  ["Can others see who I share with?", "No. Everyone you share with gets in under a one-time address that only they can recognise. Stellar shows that somebody has access, what they can do and when it ends. Buying a file and taking over a folder do show both accounts."],
+  ["How is this different from an ordinary drive?", "Your device encrypts the files, and a contract on Stellar decides who gets in, so you don’t have to trust us with either. Anyone can check that the rules are kept, without seeing file names, contents or who you shared with."],
 ] as const;
 
 export function Landing() {
@@ -72,9 +74,9 @@ export function Landing() {
             <section id="how" className="landing-row landing-info">
               <Heading label="How it works" title="What happens" accent="to your file?" />
               <ol className="grid gap-7">
-                <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser.</Happens>
-                <Happens number={2} title="The folder key splits in two">Your recipient gets one half, encrypted for them. The key service holds the other half.</Happens>
-                <Happens number={3} title="Stellar checks access">When someone opens a file, the key service checks their permission on Stellar before releasing its half.</Happens>
+                <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser. Two providers on Filecoin keep the scrambled pieces.</Happens>
+                <Happens number={2} title="The folder key is split up">Your recipient gets one part in a one-time pass that only they can find. Three key services guard the rest, and any two are enough.</Happens>
+                <Happens number={3} title="Stellar checks access">When someone opens a file, each key service asks Stellar first and only then hands over its part.</Happens>
                 <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
               </ol>
             </section>

@@ -16,7 +16,7 @@ const branches: Branch[] = [
   { folder: folder("sem", "Semester 4"), path: [], files: [file("m", "Marksheet.csv")] },
   { folder: folder("int", "Internships"), path: [], files: [file("o", "Offer letter.txt", "alone-o")] },
 ];
-const access: AccessList = { members: [{ id: rahul.account, kind: "person", label: "rahul", role: "viewer", from: 0, until: null }], rule: { tag: "Closed", values: undefined }, sale: null, above: null } as unknown as AccessList;
+const access: AccessList = { members: [{ id: "GPASS", account: rahul.account, kind: "person", label: "rahul", role: "viewer", from: 0, until: null }], rule: { tag: "Closed", values: undefined }, sale: null, above: null } as unknown as AccessList;
 const things: SharedThing[] = [{ id: "sem", name: "Semester 4", path: [], access }, { id: "alone-o", name: "Offer letter.txt", path: ["Internships"], access }];
 
 /** A drive that answers questions and fails if the planner tries to change anything. */

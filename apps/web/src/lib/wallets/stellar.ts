@@ -1,4 +1,4 @@
-import { type Bytes, fromBase64, type OwnerSigner, sha256, stellarOwner, stellarProof, walletMessage, walletSalt } from "@meridio/core";
+import { type Bytes, fromBase64, type OwnerSigner, sha256, stellarOwner, stellarProof, walletMessage, walletOrigin } from "@meridio/core";
 import { type Connected, Dismissed, UNLOCK, WalletProblem } from "./index.ts";
 
 // The wallet's library is loaded only when someone uses it, so it never slows down the first page.
@@ -19,7 +19,7 @@ export async function connectStellar(): Promise<Connected> {
   if (error) throw refusal(error);
   const owner = stellarOwner(address);
   const secret = await sha256(await signMessage(address, UNLOCK));
-  return { key: { owner, salt: await walletSalt(owner), secret, ...stellarSigner(address) }, saved: { kind: "stellar", address } };
+  return { key: { owner, origin: walletOrigin(owner), secret, ...stellarSigner(address) }, saved: { kind: "stellar", address } };
 }
 
 export const stellarSigner = (address: string): OwnerSigner => ({

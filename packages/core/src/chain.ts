@@ -1,9 +1,10 @@
-import { Account, Address, BASE_FEE, contract, hash, nativeToScVal, Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { type Bytes, concat, random, sha256, utf8 } from "./bytes.ts";
+import { Account, Address, BASE_FEE, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { type Bytes, concat, fromHex, random, sha256, toHex, utf8 } from "./bytes.ts";
 import { DriveError } from "./client/errors.ts";
 import * as account from "./generated/account.ts";
 import * as directory from "./generated/directory.ts";
 import * as drive from "./generated/drive.ts";
+import type { Pass } from "./identity.ts";
 import type { Network } from "./networks.ts";
 
 /** One call to a contract, ready to be signed and sent. */
@@ -45,11 +46,15 @@ export const accountInterface = new Interface<account.Methods>(account.spec);
 export const directoryInterface = new Interface<directory.Methods>(directory.spec);
 export const driveInterface = new Interface<drive.Methods>(drive.spec);
 
-/** Whoever approves a call for an account: its owner, one of its devices, or the assistant. */
+/** Whoever approves a call: one of an account's owners, one of its devices, the assistant, or a pass. */
 export interface Signer {
   account: string;
-  sign(payload: Bytes, says: string): Promise<account.Proof>;
+  sign(payload: Bytes, says: string): Promise<account.Proof | xdr.ScVal>;
 }
+
+/** A pass is an ordinary Stellar account, so it signs the way Stellar itself expects. */
+export const passProof = ({ signing }: Pass, payload: Bytes): xdr.ScVal =>
+  nativeToScVal([{ public_key: signing.public, signature: signing.sign(payload) }], { type: { public_key: ["symbol", null], signature: ["symbol", null] } } as never);
 
 /** How long a signature can wait before Stellar refuses it, in ledgers of about five seconds. */
 const SIGNATURE_LASTS = 60;
@@ -65,7 +70,7 @@ export async function authorize(network: Network, signer: Signer, call: Call, le
     new xdr.HashIdPreimageSorobanAuthorizationWithAddress({ networkId, nonce, signatureExpirationLedger, address, invocation }),
   );
   const proof = await signer.sign(await sha256(request.toXDR()), call.says);
-  const signature = accountInterface.spec.nativeToScVal(proof, accountInterface.type("Proof"));
+  const signature = proof instanceof xdr.ScVal ? proof : accountInterface.spec.nativeToScVal(proof, accountInterface.type("Proof"));
   const credentials = xdr.SorobanCredentials.sorobanCredentialsAddressV2(
     new xdr.SorobanAddressCredentials({ address, nonce, signatureExpirationLedger, signature }),
   );
@@ -80,17 +85,29 @@ function invocationOf({ contract, method, args, calls = [] }: Call): xdr.Soroban
   });
 }
 
-/** An account only works with the drive it was made for, so each drive gives the same person a different address. */
-export const accountSalt = ({ drive: address }: Network, salt: Bytes): Bytes => new Uint8Array(hash(concat(salt, StrKey.decodeContract(address) as Bytes)));
+/** What an account's address comes from: a wallet's public key, or a random number that a passkey carries with it. */
+export interface Origin {
+  kind: account.Owner["tag"];
+  seed: Uint8Array;
+}
+
+export const walletOrigin = ({ tag, values: [seed] }: account.Owner): Origin => ({ kind: tag, seed });
+
+/**
+ * The kind is part of it, so nobody can make a passkey whose account takes the address that a wallet is going to get.
+ * So is the drive, because an account only works with the one it was made for.
+ */
+export const accountSalt = ({ drive: address }: Network, { kind, seed }: Origin): Bytes =>
+  new Uint8Array(hash(concat(utf8(`Meridio account for ${kind} `), seed, StrKey.decodeContract(address))));
 
 /** Where somebody's account lives. Worked out here, so nobody has to be trusted to say. */
-export function accountAddress(network: Network, salt: Bytes): string {
+export function accountAddress(network: Network, origin: Origin): string {
   const { passphrase, deployer } = network;
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
       networkId: hash(utf8(passphrase)),
       contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({ address: new Address(deployer).toScAddress(), salt: accountSalt(network, salt) }),
+        new xdr.ContractIdPreimageFromAddress({ address: new Address(deployer).toScAddress(), salt: accountSalt(network, origin) }),
       ),
     }),
   );
@@ -115,6 +132,19 @@ export class ContractRefused extends Error {
 
 /** Reading costs nothing and needs no account, so any address can stand in as the sender. */
 const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+/** Stellar answers about this many entries in one question. */
+const ENTRIES_AT_ONCE = 200;
+
+/** Where the drive contract keeps a folder, from `Data::Folder` in contracts/drive/src/store.rs. */
+const folderEntry = (drive: string, id: string): xdr.LedgerKey =>
+  xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(drive).toScAddress(),
+      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Folder"), xdr.ScVal.scvBytes(fromHex(id, 32))]),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
 
 const TRIES = 3;
 const WAIT_MS = 500;
@@ -147,17 +177,47 @@ export class Chain {
 
   /** Whether this account is on Stellar yet. */
   async exists(account: string): Promise<boolean> {
-    const contract = new xdr.LedgerKeyContractData({
-      contract: new Address(account).toScAddress(),
-      key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent,
-    });
-    if ((await patiently(() => this.rpc.getLedgerEntries(xdr.LedgerKey.contractData(contract)))).entries.length > 0) return true;
+    if (await this.codeOf(account)) return true;
     // An account nobody used for a month is archived, which hides it here. Calling it brings it back.
-    return this.account(account, "owner").then(() => true, (error: unknown) => {
+    return this.account(account, "owners").then(() => true, (error: unknown) => {
       if (error instanceof ContractRefused) return false;
       throw error;
     });
+  }
+
+  /** The hash of the code that a contract runs. Nothing if it isn't on Stellar, or is archived. */
+  async codeOf(contract: string): Promise<string | undefined> {
+    const instance = new xdr.LedgerKeyContractData({
+      contract: new Address(contract).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+    });
+    const [entry] = (await patiently(() => this.rpc.getLedgerEntries(xdr.LedgerKey.contractData(instance)))).entries;
+    if (entry?.val.type !== "contractData" || entry.val.contractData.val.type !== "scvContractInstance") return undefined;
+    const { executable } = entry.val.contractData.val.instance;
+    return executable.type === "contractExecutableWasm" ? toHex(executable.wasmHash.value) : undefined;
+  }
+
+  /** Whether an ordinary account, such as a pass, is on Stellar yet. */
+  async hasAccount(address: string): Promise<boolean> {
+    const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrPublicKey() }));
+    return (await patiently(() => this.rpc.getLedgerEntries(key))).entries.length > 0;
+  }
+
+  /** Which of these folders Stellar would archive within this many ledgers. Ones already archived, or gone, are left out. */
+  async endingWithin(folders: string[], ledgers: number): Promise<string[]> {
+    const ending: string[] = [];
+    for (let at = 0; at < folders.length; at += ENTRIES_AT_ONCE) {
+      const ids = folders.slice(at, at + ENTRIES_AT_ONCE);
+      const keys = ids.map((id) => folderEntry(this.network.drive, id));
+      const names = new Map(keys.map((key, i) => [key.toXDR("base64"), ids[i]!]));
+      const { entries, latestLedger } = await patiently(() => this.rpc.getLedgerEntries(...keys));
+      for (const { key, liveUntilLedgerSeq } of entries) {
+        const left = (liveUntilLedgerSeq ?? Infinity) - latestLedger;
+        if (left >= 0 && left < ledgers) ending.push(names.get(key.toXDR("base64"))!);
+      }
+    }
+    return ending;
   }
 
   async read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
@@ -180,7 +240,7 @@ export class Chain {
     return directoryInterface.result(method, await this.read(this.network.directory, method, directoryInterface.args(method, args as never)));
   }
 
-  async account<N extends "keys" | "owner">(address: string, method: N): Promise<account.Methods[N]["result"]> {
+  async account<N extends "keys" | "owners">(address: string, method: N): Promise<account.Methods[N]["result"]> {
     return accountInterface.result(method, await this.read(address, method, []));
   }
 

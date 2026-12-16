@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Blocks, boxKeys, type Bytes, Drive, lockFor, random, same, sha256, testnet, toHex, unlock, utf8 } from "../src/index.ts";
 import { loadContent, paddedSize, PIECE, storeContent } from "../src/content.ts";
-import { type Contents, joinHalves, openAsOwner, readContents, readEnvelope, writeDocument } from "../src/document.ts";
+import { type Contents, lockWays, openAsOwner, openWays, readContents, readEnvelope, writeDocument } from "../src/document.ts";
 
 function memory(): Blocks & { kept: Map<string, Bytes> } {
   const kept = new Map<string, Bytes>();
@@ -82,17 +82,22 @@ test("storage learns neither the text nor the exact size", async () => {
 
 const contents: Contents = { name: "Taxes", kind: "folder", files: [], folders: [{ id: "ab", kind: "folder", name: "2026", half: "x" }] };
 
-test("a folder's document opens with both halves, or with the owner's own key", async () => {
+test("a folder's document opens with any two keepers and Half A, or with the owner's own key", async () => {
   const blocks = memory();
-  const [halfA, halfB, owner] = [random(32), random(32), boxKeys(random(32))];
-  const secret = joinHalves(halfA, halfB);
-  const hash = await writeDocument(blocks, { folder: "f1", version: 1, before: null, key: "k1", secret, owner: owner.public, contents });
+  const [secret, halfA, one, two, three, owner] = [random(32), random(32), random(32), random(32), random(32), boxKeys(random(32))];
+  const ways = await lockWays(secret, halfA, new Map([[0, one], [1, two], [2, three]]));
+  const hash = await writeDocument(blocks, { folder: "f1", version: 1, before: null, key: "k1", secret, owner: owner.public, ways, contents });
   const envelope = await readEnvelope(blocks, hash, "f1");
-  assert.deepEqual(await readContents(envelope, joinHalves(halfA, halfB)), contents);
   assert.deepEqual(await readContents(envelope, await openAsOwner(owner, envelope)), contents);
-  for (const wrong of [joinHalves(halfA, random(32)), joinHalves(random(32), halfB), joinHalves(halfB, halfA)]) {
-    await assert.rejects(readContents(envelope, wrong));
+  // Answers come in any order.
+  for (const halves of [new Map([[0, one], [1, two]]), new Map([[2, three], [0, one]]), new Map([[2, three], [1, two]])]) {
+    assert.deepEqual(await readContents(envelope, await openWays(envelope.ways!, halfA, halves)), contents);
   }
+  await assert.rejects(openWays(envelope.ways!, halfA, new Map([[0, one]])));
+  await assert.rejects(openWays(envelope.ways!, halfA, new Map([[0, two], [1, one]])));
+  await assert.rejects(openWays(envelope.ways!, random(32), new Map([[0, one], [1, two]])));
+  // A keeper that gives out something wrong can't keep anybody out while the other two are right.
+  assert.deepEqual(await openWays(envelope.ways!, halfA, new Map([[0, random(32)], [1, two], [2, three]])), secret);
 });
 
 test("a document can't stand in for another folder, and shows no names", async () => {

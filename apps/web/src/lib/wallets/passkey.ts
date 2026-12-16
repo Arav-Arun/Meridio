@@ -14,11 +14,11 @@ export const hasPasskeyHere = (): boolean => localStorage.getItem(USED) !== null
 
 export async function createPasskey(): Promise<Connected> {
   // The passkey carries this number with it, so another device that syncs the passkey can find the account.
-  const salt = random(32);
+  const seed = random(32);
   const made = (await navigator.credentials.create({
     publicKey: {
       rp: { name: "Meridio" },
-      user: { id: salt, name: "Meridio", displayName: "Meridio" },
+      user: { id: seed, name: "Meridio", displayName: "Meridio" },
       challenge: random(32),
       pubKeyCredParams: [{ type: "public-key", alg: ES256 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -33,18 +33,18 @@ export async function createPasskey(): Promise<Connected> {
   if (!secret) throw noSecret();
   localStorage.setItem(USED, "yes");
   const owner = { tag: "Passkey" as const, values: [new Uint8Array(point).slice(-P256_POINT)] as const };
-  return { key: { owner, salt, secret, ...passkeySigner(credential) }, saved: { kind: "passkey", credential } };
+  return { key: { owner, origin: { kind: owner.tag, seed }, secret, ...passkeySigner(credential) }, saved: { kind: "passkey", credential } };
 }
 
 /** Finds an account made earlier, here or on another device that shares the same passkeys. */
 export async function findPasskey(): Promise<Connected> {
   const chosen = await ask(random(32));
-  const salt = (chosen.response as AuthenticatorAssertionResponse).userHandle;
+  const seed = (chosen.response as AuthenticatorAssertionResponse).userHandle;
   const secret = secretOf(chosen);
-  if (!salt || !secret) throw noSecret();
+  if (!seed || !secret) throw noSecret();
   const credential = toBase64Url(new Uint8Array(chosen.rawId));
   localStorage.setItem(USED, "yes");
-  return { key: { salt: new Uint8Array(salt), secret, ...passkeySigner(credential) }, saved: { kind: "passkey", credential } };
+  return { key: { origin: { kind: "Passkey", seed: new Uint8Array(seed) }, secret, ...passkeySigner(credential) }, saved: { kind: "passkey", credential } };
 }
 
 export const passkeySigner = (credential: string): OwnerSigner => ({

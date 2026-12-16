@@ -1,0 +1,25 @@
+{
+  "name": "@meridio/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/dev.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "build": "vite build",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.12",
+    "@meridio/core": "workspace:*",
+    "@noble/hashes": "^2.5.0",
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.3"
+  }
+}

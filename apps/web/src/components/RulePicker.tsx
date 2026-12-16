@@ -38,7 +38,7 @@ export function RulePicker({ id, rule }: { id: string; rule: Rule }) {
           <input className={inputClass} value={contract} onChange={(event) => setContract(event.target.value.trim())} placeholder="C…" spellCheck={false} />
         </Field>
       )}
-      {kind !== "Closed" && <p className="text-[13px] text-muted">Nobody will be there to hand out the key, so Meridio’s key service holds both halves of it for this folder. Stellar still decides who gets them.</p>}
+      {kind !== "Closed" && <p className="text-[13px] text-muted">Nobody will be there to hand out the key, so any two of the three key services together can open this folder. Stellar still decides who they give it to.</p>}
       <ErrorNote error={error} />
       {(kind !== rule.tag || kind !== "Closed") && <Button type="submit" className="self-end" busy={busy} disabled={!next}>Save rule</Button>}
     </form>

@@ -9,7 +9,14 @@ services:
       RELAYER_SECRETS: ${RELAYER_SECRETS:?Missing testnet relayers}
       DEPLOYER_SECRET: ${DEPLOYER_SECRET:?Missing account deployer}
       VITE_DEPLOYER: ${VITE_DEPLOYER:-}
-      KEEPER_KEY: ${KEEPER_KEY:?Missing keeper key}
+      SHOP_KEY: ${SHOP_KEY:?Missing shop key}
+      KEEPERS: ${KEEPERS:?Set the addresses of all three keepers}
+      # Only if this server is one of the three.
+      KEEPER_KEY: ${KEEPER_KEY:-}
+      # Optional copies with providers on Filecoin.
+      FILECOIN_KEY: ${FILECOIN_KEY:-}
+      FILECOIN_NETWORK: ${FILECOIN_NETWORK:-calibration}
+      FILECOIN_PROVIDERS: ${FILECOIN_PROVIDERS:-}
       PORT: "8788"
       PUBLIC_URL: https://${API_HOST:?Set the public API hostname}
       DATA_DIR: /data
