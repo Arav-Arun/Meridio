@@ -53,6 +53,16 @@ test("sharing finds the person among those already known", async () => {
   assert.equal(plan.kind === "confirm" && plan.title, "Share with rahul");
 });
 
+test("a full name means what has that name, and not the files inside it", async () => {
+  const choices = async (what: string) => {
+    const plan = await prepare({ do: "link", what, until: null }, await world());
+    return plan.kind === "confirm" ? plan.options.map(({ label }) => label) : plan.kind;
+  };
+  assert.deepEqual(await choices("internships"), ["Internships"]);
+  assert.deepEqual(await choices("semester 4 folder"), ["Semester 4"]);
+  assert.deepEqual(await choices("offer letter"), ["Offer letter.txt"]);
+});
+
 /** What happens when somebody shares the marksheet with `who`, and `friends` already have access to something. */
 async function sharedWith(who: string, friends: string[], findPerson: (name: string) => Promise<Person>): Promise<string> {
   const plain = await world();

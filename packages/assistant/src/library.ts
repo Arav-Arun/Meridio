@@ -146,8 +146,12 @@ function toEntries({ folder, path, files }: Branch, home: string): Entry[] {
   return [...self, ...files.map((file) => ({ key: `${READING}/${folder.id}/${file.id}/${file.version}/${file.name}`, folder, file, name: file.name, path: inside, text: "", vectors: [] }))];
 }
 
+/** "Offer_letter.pdf" is called "Offer letter" by people. */
+const withoutEnding = (name: string): string => name.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_-]+/g, " ");
+export const plainName = (name: string): string => withoutEnding(name).trim().toLowerCase();
+
 function pieces({ name, path }: Entry, text: string): string[] {
-  const title = [...path, name.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_-]+/g, " ")].join(", ");
+  const title = [...path, withoutEnding(name)].join(", ");
   const parts = Array.from({ length: Math.min(MAX_PIECES, Math.ceil(text.length / PIECE)) }, (_, i) => `${title}. ${text.slice(i * PIECE, (i + 1) * PIECE)}`);
   // A short sentence gets lost in the text around it, so the first ones are also compared by themselves.
   const sentences = text.slice(0, PIECE * MAX_PIECES).split(/(?<=[.!?])\s+|\n+/).map((sentence) => sentence.trim()).filter(({ length }) => length >= 12 && length <= 200);

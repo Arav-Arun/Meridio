@@ -5,7 +5,7 @@
 import { type Branch, canChangeEnd, type Drive, type FileEntry, type Folder, formatAmount, isDriveError, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
 import { labelFor } from "./group.ts";
 import { EVERYTHING, type Intent, THIS } from "./intent.ts";
-import type { Entry, Hit, Library } from "./library.ts";
+import { type Entry, type Hit, type Library, plainName } from "./library.ts";
 import { takeEnding } from "./when.ts";
 
 export interface World {
@@ -559,13 +559,15 @@ async function targets(what: string, { library, branches, here, drive }: World, 
   return (await bestMatches(what, library, library.entries.filter((entry) => allowed(toTarget(entry))))).slice(0, MAX_GUESSES).map(toTarget);
 }
 
-/** What the words most likely mean. "My taxes folder" only means folders, and anything far behind the best is left out. */
+/** What the words most likely mean. "My taxes folder" only means folders, a full name only means what has that name, and anything far behind the best is left out. */
 async function bestMatches(what: string, library: Pick<Library, "search">, entries: Entry[]): Promise<Entry[]> {
   const wantsFolder = /\bfolder$/.test(what);
   const wantsFile = /\b(?:file|document|doc|pdf|letter|photo|picture|image|paper|sheet)$/.test(what);
   const hits = await library.search(what, entries.filter((entry) => (wantsFolder ? !entry.file : !wantsFile || entry.file)));
+  const name = plainName(what.replace(/ folder$/, ""));
+  const named = hits.filter(({ entry }) => plainName(entry.name) === name);
   const best = hits[0]?.score ?? 0;
-  return hits.filter(({ score }) => score > best / 2).map(({ entry }) => entry);
+  return (named.length > 0 ? named : hits.filter(({ score }) => score > best / 2)).map(({ entry }) => entry);
 }
 
 /** The folder whose files should be sorted: one that matches the words, or else the one on screen. */
