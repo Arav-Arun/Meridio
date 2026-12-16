@@ -16,9 +16,9 @@ Meridio gives **access that ends** instead of copies. Who may open a file, until
 | --- | --- | --- |
 | **When access ends** | When you remember to remove them, or the company's server does | The contract on Stellar says no from the minute you chose, even if you're offline |
 | **Who decides who gets in** | The company, in its own database | A public contract that nobody can change, not even us |
-| **Where your files are** | With one company. If it closes your account, they're gone | With two independent providers on Filecoin. If our server is down, your browser gets them from there |
+| **Where your files are** | With one company. If it closes your account, they're gone | With two independent providers on Filecoin's test network. If our server is down, your browser gets them from there |
 | **Who can read them** | Usually the company too | You, and the people you let in. They're encrypted before they leave your device |
-| **Who knows your contacts** | The company keeps the list | Stellar only shows a one-time address, never who it belongs to |
+| **Who knows your contacts** | The company keeps the list | When you share, Stellar only shows a one-time address, never who it belongs to. Buying is public: it shows the buyer's account |
 | **Whether a file was changed** | You trust the company's log | The folder's fingerprint is on Stellar, so a swapped file doesn't match |
 | **What an assistant can do** | Often anything in your account | One job, in the folders you agreed to, for ten minutes. The contract refuses the rest |
 | **Selling a file** | The platform takes the money and pays out later | Payment, everyone's share and access are one transaction |
@@ -29,7 +29,7 @@ It's for people who send documents, freelancers who deliver work, and anyone who
 
 - **Share until a date** with a person, a team or a link. Nobody has to remember to switch it off.
 - **Say it instead of clicking.** The assistant runs in your browser, shows its plan, and acts only after you agree.
-- **Share in private.** Everyone gets in under a one-time address. Stellar shows that somebody has access, but not who.
+- **Share in private.** Everyone gets in under a one-time address. Stellar shows that somebody has access, but not who. Buying a file or taking over a folder does show the account.
 - **Sell a file for 2 USDC.** Paying and getting in are one transaction, and co-authors get their share in it.
 - **Sell to AI agents.** They pay at the same link with x402 and need no account here.
 - **Ask for a file.** The other person uploads it, and it arrives in your drive encrypted.
@@ -68,7 +68,7 @@ There's no seed phrase, no coin to buy and no network fee.
 ```mermaid
 flowchart LR
   A["Your device<br/>encrypts files and names"] -- "encrypted blocks" --> I[("Meridio's server")]
-  I -- "every block" --> F[("Two providers<br/>on Filecoin")]
+  I -- "every block" --> F[("Two providers on<br/>Filecoin's test network")]
   A -- "hash of the folder, and the rules" --> S{{"Drive contract<br/>on Stellar"}}
   A -- "a one-time pass, with half the key" --> R["Lena's device"]
   K["Three key services,<br/>any two are enough"] -- "may this pass open it now?" --> S
@@ -79,7 +79,7 @@ flowchart LR
 
 1. **Your device encrypts** names and contents, and puts the folder's 32-byte hash on Stellar.
 2. **Lena gets a pass** that holds half of the key. The other half is split between three key services.
-3. **To open the folder,** her device asks them. Each asks the contract first, and any two are enough. None of them can open anything alone, and neither can we.
+3. **To open the folder,** her device asks them. Each asks the contract first, and any two are enough. They can't open a shared folder themselves, because the half in the pass is only with its owner and the people let in. **A folder that's for sale, or open to anyone who meets a rule, is different:** any two services together can open it, and today we run all three.
 4. **When her time ends,** the services refuse her, and later versions use a new key.
 
 ## The hard parts, and how Meridio handles them
@@ -109,6 +109,8 @@ The AI runs in your browser, so there is no AI company and no API key behind it.
 5. Let an AI agent buy it too: `pnpm run agent <the sale link>`
 
 ## On Stellar testnet
+
+Meridio runs on test networks only: Stellar's testnet, and Calibration for Filecoin. We reviewed the contracts ourselves and [list what we found](docs/security.md). Nobody independent has audited them.
 
 | Contract | Address |
 | --- | --- |

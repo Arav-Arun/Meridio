@@ -36,7 +36,7 @@ flyctl volumes snapshots create <volume id> --app meridio-api
 
 ## The three key services
 
-Each holds one secret and asks Stellar who may open what. It stores nothing else, so moving one means copying its secret. They belong with three different people, because any two together can open what is for sale.
+Each holds one secret and asks Stellar who may open what. It stores nothing else, so moving one means copying its secret. They belong with three different people, because any two together can open what is for sale or open by a rule.
 
 `pnpm --filter @meridio/keeper run start` runs one on any machine with Node, and reads `KEEPER_KEY`, `STELLAR_RPC_URL` and `PORT`. On Vercel, make a project with `apps/keeper` as its root, add `KEEPER_KEY` and a domain, and deploy.
 

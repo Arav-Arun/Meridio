@@ -22,7 +22,7 @@ const COMPARED = [
   ["Who decides who gets in", "The company, in its own database", "A public contract that nobody can change, not even us"],
   ["Where your files are", "With one company. If it closes your account, they’re gone", "With two independent providers on Filecoin. If our server is down, your browser gets them from there"],
   ["Who can read them", "Usually the company too", "You, and the people you let in. They’re encrypted before they leave your device"],
-  ["Who knows your contacts", "The company keeps the list", "Stellar only shows a one-time address, never who it belongs to"],
+  ["Who knows your contacts", "The company keeps the list", "When you share, Stellar only shows a one-time address, never who it belongs to. Buying is public"],
   ["Whether a file was changed", "You trust the company’s log", "The folder’s fingerprint is on Stellar, so a swapped file doesn’t match"],
   ["What an assistant can do", "Often anything in your account", "One job, in the folders you agreed to, for ten minutes. The contract refuses the rest"],
   ["Selling a file", "The platform takes the money and pays out later", "Payment, everyone’s share and access are one transaction"],
