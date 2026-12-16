@@ -23,6 +23,8 @@ export function describe(action: Action, name: (account: string) => string): str
       const teams = action.values[1].length;
       return `removed ${[...people, ...(teams ? [teams === 1 ? "a team" : `${teams} teams`] : [])].join(", ")}`;
     }
+    case "Moved":
+      return "moved it to another folder";
     case "Locked":
       return "removed everyone";
     case "RuleSet":

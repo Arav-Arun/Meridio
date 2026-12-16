@@ -1,4 +1,4 @@
-import type { Folder } from "@meridio/core";
+import type { Branch, Folder } from "@meridio/core";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { drive, ownerSigner, useAction, useLoad } from "../lib/app.tsx";
 import { usePerson } from "./ShareDialog.tsx";
@@ -72,21 +72,25 @@ export function NewFolderDialog({ parent, kind = "folder", onMade, onClose }: Ne
 }
 
 interface MoveProps {
-  from: string;
-  files: string[];
-  onMoved: () => void;
+  title: string;
+  /** Whether it can go there. */
+  fits: (place: Branch) => boolean;
+  /** The folder being moved, which can't go into itself or anything in it. */
+  inside?: string;
+  onMove: (to: string) => Promise<unknown>;
   onClose: () => void;
 }
 
-export function MoveDialog({ from, files, onMoved, onClose }: MoveProps) {
+export function MoveDialog({ title, fits, inside, onMove, onClose }: MoveProps) {
   const { data } = useLoad("everything", drive.everything);
   const [to, setTo] = useState("");
-  const places = data?.filter(({ folder }) => folder.kind === "folder" && folder.id !== from && folder.role !== "viewer");
+  const isInside = (id: string | null): boolean => id !== null && (id === inside || isInside(data?.find(({ folder }) => folder.id === id)?.folder.parent ?? null));
+  const places = data?.filter((place) => place.folder.kind === "folder" && fits(place) && !isInside(place.folder.id));
   return (
-    <FormDialog title={files.length === 1 ? "Move this file" : `Move ${files.length} files`} action="Move" ready={to !== ""} onSubmit={async () => (await drive.move(from, to, files), onMoved())} onClose={onClose}>
-      <Field label="To" hint="Whoever can open that folder can open these too.">
+    <FormDialog title={title} action="Move" ready={to !== ""} onSubmit={() => onMove(to)} onClose={onClose}>
+      <Field label="To" hint="Whoever can open that folder can open this too. People it was shared with by itself keep their access.">
         <select className={inputClass} value={to} onChange={(event) => setTo(event.target.value)}>
-          <option value="">{places ? "Choose a folder" : "Looking for your folders"}</option>
+          <option value="">{!places ? "Looking for your folders" : places.length > 0 ? "Choose a folder" : "Make another folder first"}</option>
           {places?.map(({ folder, path }) => <option key={folder.id} value={folder.id}>{[...path, folder.name].join(" / ")}</option>)}
         </select>
       </Field>

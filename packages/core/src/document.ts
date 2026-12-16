@@ -32,7 +32,8 @@ export interface ChildRecord {
   half: string;
 }
 
-export type FolderKind = "folder" | "team" | "file";
+/** A `request` is a folder that somebody was asked to put something into. Its name says what. */
+export type FolderKind = "folder" | "team" | "file" | "request";
 
 /** What is in a folder. Only people with access ever see this. */
 export interface Contents {
@@ -88,7 +89,7 @@ export async function writeDocument(blocks: Blocks, { secret, owner, contents, .
   return blocks.put(bytes);
 }
 
-export async function readEnvelope(blocks: Blocks, hash: Bytes, folder: string): Promise<Envelope> {
+export async function readEnvelope(blocks: Pick<Blocks, "get">, hash: Bytes, folder: string): Promise<Envelope> {
   const envelope = JSON.parse(new TextDecoder().decode(await blocks.get(hash))) as Envelope;
   if (envelope.v !== 1 || envelope.folder !== folder) throw new Error("This document belongs to another folder");
   return envelope;

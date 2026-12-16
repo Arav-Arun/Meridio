@@ -4,8 +4,9 @@
 use soroban_sdk::{xdr::ToXdr, Bytes, BytesN, Env};
 
 use crate::{
+    access::owner,
     history::fold,
-    store::{self, Data},
+    store,
     types::{Action, Approval, Error, Folder, Home, Id},
 };
 
@@ -14,10 +15,11 @@ const CONTEXT: &[u8] = b"meridio";
 
 /// The guard of this folder, or of the nearest folder above that has one.
 pub fn of(env: &Env, id: &Id, folder: &Folder) -> Result<Option<BytesN<32>>, Error> {
+    let owner = owner(env, folder)?;
     let mut id = id.clone();
     let mut home = folder.home.clone();
     loop {
-        if let Some(guard) = store::get(env, Data::Guard(id)) {
+        if let Some(guard) = store::guard(env, &id, &owner) {
             return Ok(Some(guard));
         }
         let Home::Inside(above) = home else { return Ok(None) };

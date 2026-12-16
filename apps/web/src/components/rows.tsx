@@ -1,5 +1,5 @@
 import type { FileEntry, Folder } from "@meridio/core";
-import { ChevronRight, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder as FolderIcon, MoreHorizontal, Share2, Users } from "lucide-react";
+import { ChevronRight, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder as FolderIcon, Inbox, MoreHorizontal, Share2, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { formatAgo, formatBytes, formatDate, formatUntil } from "../lib/format.ts";
@@ -18,7 +18,7 @@ export function FileIcon({ type, name }: { type: string; name: string }) {
 }
 
 export function KindIcon({ kind }: { kind: Folder["kind"] }) {
-  const Icon = kind === "team" ? Users : kind === "file" ? FileText : FolderIcon;
+  const Icon = kind === "team" ? Users : kind === "file" ? FileText : kind === "request" ? Inbox : FolderIcon;
   return <Icon size={36} strokeWidth={1.75} className={tile} aria-hidden />;
 }
 
@@ -34,6 +34,7 @@ export function FolderRows({ folders }: { folders: Folder[] }) {
             <KindIcon kind={kind} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{name}</span>
+              {role === "owner" && kind === "request" && <span className="mt-0.5 block text-[13px] text-muted">You asked for this</span>}
               {role && role !== "owner" && <span className="mt-0.5 block truncate text-[13px] text-muted">{ROLE[role]}{until !== null && `. ${formatUntil(until)}`}</span>}
             </span>
             <ChevronRight size={18} className="text-muted" aria-hidden />
@@ -48,19 +49,21 @@ interface FileRowsProps {
   files: FileEntry[];
   selected: ReadonlySet<string>;
   onSelect?: (id: string) => void;
+  /** Files that can be moved or deleted. */
+  canSelect?: (file: FileEntry) => boolean;
   onOpen: (file: FileEntry) => void;
   onShare?: (file: FileEntry) => void;
   menu: (file: FileEntry) => ReactNode;
 }
 
-export function FileRows({ files, selected, onSelect, onOpen, onShare, menu }: FileRowsProps) {
+export function FileRows({ files, selected, onSelect, canSelect = () => true, onOpen, onShare, menu }: FileRowsProps) {
   if (files.length === 0) return null;
   return (
     <ul className="surface rounded-xl">
       {files.map((file) => (
         <li key={file.id} className={row}>
           {onSelect && (
-            <input type="checkbox" className="size-4 accent-action" checked={selected.has(file.id)} onChange={() => onSelect(file.id)} aria-label={`Select ${file.name}`} />
+            <input type="checkbox" className="size-4 accent-action" checked={selected.has(file.id)} disabled={!canSelect(file)} onChange={() => onSelect(file.id)} aria-label={`Select ${file.name}`} />
           )}
           <button type="button" onClick={() => onOpen(file)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             <FileIcon type={file.type} name={file.name} />

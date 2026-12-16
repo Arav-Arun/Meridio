@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AccessList, Branch, FileEntry, Folder, SharedThing } from "@meridio/core";
+import type { AccessList, Branch, FileEntry, Folder, Limit, SharedThing } from "@meridio/core";
+import type { Intent } from "../src/intent.ts";
 import { Library } from "../src/library.ts";
 import { prepare, type World } from "../src/plan.ts";
 
-const NOW = 1_797_300_000;
+const NOW = Math.floor(Date.now() / 1000);
 const ana = { account: "CANA", name: "ana" };
 const rahul = { account: "CRAHUL", name: "rahul" };
-const folder = (id: string, name: string): Folder => ({ id, name, kind: "folder", parent: "home", role: "owner", until: null, owner: ana.account, version: 1, guarded: false });
+const folder = (id: string, name: string): Folder => ({ id, name, kind: "folder", parent: "home", role: "owner", until: null, owner: ana.account, version: 1, guarded: false, follows: true });
 const file = (id: string, name: string, alone: string | null = null): FileEntry => ({ id, folder: "", name, type: "text/plain", size: 1, version: 1, at: NOW, by: ana, alone });
 
 const branches: Branch[] = [
@@ -50,4 +51,83 @@ test("sharing finds the person among those already known", async () => {
   const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: NOW + 3600 }, await world());
   assert.equal(plan.kind, "confirm");
   assert.equal(plan.kind === "confirm" && plan.title, "Share with rahul");
+});
+
+type Asked = { limit?: Limit; calls: [string, ...unknown[]][] };
+
+/** The same drive, but it takes orders and writes them down: which key was asked for, and what was done with it. */
+async function obedient(): Promise<{ world: World; asked: Asked }> {
+  const plain = await world();
+  const asked: Asked = { calls: [] };
+  const assistant = new Proxy({}, { get: (_, method: string) => async (...args: unknown[]) => void asked.calls.push([method, ...args]) });
+  const drive = {
+    ...plain.drive,
+    shareableId: async ({ folder: id, file: name }: { folder: string; file?: string }) => (name ? `alone-${name}` : id),
+    openInside: async () => ["alone-o"],
+    withAssistant: async (limit: Limit, work: (drive: unknown) => Promise<unknown>) => ((asked.limit = limit), work(assistant)),
+  };
+  return { world: { ...plain, drive } as unknown as World, asked };
+}
+
+async function doIt(intent: Intent): Promise<Asked> {
+  const { world: there, asked } = await obedient();
+  const plan = await prepare(intent, there);
+  assert(plan.kind === "confirm", plan.kind);
+  await plan.run(plan.chosen);
+  return asked;
+}
+
+test("a file's first share gets a key for its own folder and the one that lists it", async () => {
+  const { limit, calls } = await doIt({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: null });
+  assert.deepEqual(limit!.folders, ["alone-m", "sem"]);
+  assert.equal(calls[0]![0], "share");
+});
+
+test("a file shared before gets a key for nothing but its own folder", async () => {
+  const { limit } = await doIt({ do: "share", what: "offer letter", people: ["rahul"], role: "viewer", until: null });
+  assert.deepEqual(limit, { actions: ["share", "share_team"], folders: ["alone-o"], uses: 1 });
+});
+
+test("deleting a folder covers what was shared inside it", async () => {
+  const { limit } = await doIt({ do: "delete", what: "internships folder" });
+  assert.deepEqual(limit!.folders, ["int", "home", "alone-o"]);
+});
+
+test("moving a shared file takes its own folder along", async () => {
+  const { limit, calls } = await doIt({ do: "move", what: "offer letter", to: "semester 4" });
+  assert.deepEqual(limit!.folders, ["int", "sem", "alone-o"]);
+  assert.deepEqual(calls, [["move", "int", "sem", ["o"]]]);
+});
+
+test("renaming a file keeps its ending", async () => {
+  const { calls } = await doIt({ do: "rename", what: "marksheet", name: "Results" });
+  assert.equal(calls[0]![2], "Results.csv");
+});
+
+test("removing a name means the person, when nothing is called that", async () => {
+  const plan = await prepare({ do: "delete", what: "rahul", person: true }, await world());
+  assert(plan.kind === "confirm");
+  assert.equal(plan.title, "Remove rahul");
+  assert.equal(plan.options.length, 2);
+});
+
+test("asks when something should end instead of sharing it forever", async () => {
+  const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: null, unclear: "the wedding" }, await world());
+  assert(plan.kind === "ask");
+  const answer = plan.answer("In a week") as { until: number; unclear?: string };
+  assert.equal(answer.unclear, undefined);
+  assert(Math.abs(answer.until - (NOW + 7 * 86_400)) < 4_000);
+  assert.equal((plan.answer("No end date") as { until: null }).until, null);
+  assert.equal((await prepare({ do: "link", what: "marksheet", until: NOW - 60 }, await world())).kind, "ask");
+});
+
+test("asking for something makes one request, to somebody already known", async () => {
+  const { world: there } = await obedient();
+  const made: unknown[] = [];
+  Object.assign(there.drive, { request: async (...asked: unknown[]) => (made.push(asked), folder("req", "ID")) });
+  const plan = await prepare({ do: "request", name: "ID", person: "rahul", until: NOW + 3600 }, there);
+  assert(plan.kind === "confirm", plan.kind);
+  assert.equal(made.length, 0);
+  assert.equal((await plan.run(plan.chosen)).open, "req");
+  assert.deepEqual(made, [["ID", rahul, NOW + 3600]]);
 });

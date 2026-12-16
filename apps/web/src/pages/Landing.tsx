@@ -3,22 +3,16 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { buttonClass, Chip, Wordmark } from "../components/ui.tsx";
 import { network, useApp } from "../lib/app.tsx";
+import { COMMANDS, USE_CASES } from "../lib/examples.ts";
 import { explorer } from "../lib/format.ts";
 
 import "./landing.css";
-
-const COMMANDS = [
-  "Share my project folder with the team until Friday",
-  "Revoke everyone’s access to my financial documents",
-  "Sell access to my research paper for 2 USDC",
-  "Has anyone changed my rental agreement?",
-];
 
 /** Marks from Simple Icons, used to identify the technologies in Meridio. */
 const TECHNOLOGIES = [
   ["stellar", "Stellar", "Access rules", "A smart contract records who can open each folder, what they can do and when access ends."],
   ["circle", "USDC by Circle", "Payments", "When a buyer pays, the same transaction splits the proceeds and grants access to the file."],
-  ["ipfs", "IPFS", "File storage", "Your browser encrypts each file in blocks. It checks each block against its IPFS address when you open it."],
+  ["ipfs", "IPFS", "File addresses", "Your browser encrypts files in blocks, each named by its IPFS address, so it notices a changed one. In this demo, Meridio’s own server keeps the blocks."],
   ["webauthn", "Passkeys", "Sign-in", "Your device signs approvals with a passkey. Your fingerprint or face stays on your device."],
 ] as const;
 
@@ -28,6 +22,7 @@ const QUESTIONS = [
   ["What if I lose my phone?", "Sign in with the same passkey on another device and everything is there. If you lose the passkey itself and every copy of it, nobody can open your files, and that includes us. Keep it in iCloud Keychain or Google Password Manager."],
   ["Can you read my files?", "Your device encrypts file names and contents before uploading them. For files you sell or make available under a public rule, our key service holds the full key so it can grant access while you’re offline. Meridio warns you before you agree."],
   ["Can the assistant do something I didn’t ask for?", "It shows you the plan first. Once you agree, it gets a key that works for that one job in those folders, for ten minutes. If it tried anything else, the contract on Stellar would refuse. Paying and giving folders away always need your own passkey."],
+  ["How does an AI agent buy a file?", "It opens the same sale link a person would. The link answers with the price using x402, an open way for programs to pay. The agent signs one payment, and the contract on Stellar takes the money and lets it in within one transaction. It needs no account here. A sale split between several people can only be bought on the page."],
   ["What happens when I remove someone?", "The key service stops issuing keys to them. They can keep any copies or keys they already saved, but they won’t get new versions."],
   ["How is this different from an ordinary drive?", "Your device encrypts the files. Anyone can check the access rules on Stellar, including account addresses, roles and expiry dates. File names and contents stay off the public ledger."],
 ] as const;
@@ -40,6 +35,7 @@ export function Landing() {
       <header className="absolute inset-x-0 top-0 z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Wordmark />
         <nav aria-label="On this page" className="flex items-center gap-7 text-[15px] font-medium">
+          <a href="#uses" className="max-sm:hidden hover:underline">Use cases</a>
           <a href="#stellar" className="max-sm:hidden hover:underline">Why Stellar</a>
           <a href="#how" className="max-sm:hidden hover:underline">How it works</a>
           <a href="#questions" className="max-sm:hidden hover:underline">Questions</a>
@@ -59,6 +55,7 @@ export function Landing() {
 
         <div className="landing-content">
           <div className="landing-body">
+            <UseCases />
             <Feature label="Sharing" title="Choose a role." accent="Set an end date." picture={<SharingExample />}>
               Give Rahul an hour to read a draft or a week to help edit it. Try changing his invitation here. You can end access early from your drive.
             </Feature>
@@ -66,7 +63,7 @@ export function Landing() {
               Tell Meridio which file to share and who should receive it. Review the file and recipient before you approve. You can also type your request.
             </Feature>
             <Feature label="Payments" title="Sell your notes." accent="Split the payment." picture={<SalePicture />}>
-              Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. Try a different price to see each person’s share.
+              Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. AI agents can pay at the same link. Try a different price to see each person’s share.
             </Feature>
             <Feature flip label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
               Got a rental agreement back by email? Compare it with the versions in your drive. Meridio checks the file on your device and tells you which version matches.
@@ -81,6 +78,7 @@ export function Landing() {
                 <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
               </ol>
             </section>
+            <Screenshots />
             <Questions />
           </div>
         </div>
@@ -195,6 +193,28 @@ function SharingExample() {
   );
 }
 
+/** Each one is a ticket, because access here works like one: it says who gets in, and until when. */
+const UseCases = () => (
+  <section id="uses" className="landing-row landing-info">
+    <div className="landing-beside">
+      <Heading label="Use cases" title="For files people need" accent="only for a while" />
+      <p className="landing-copy">Some files have to leave your hands. Say who they’re for and when that ends. Every sentence here works in the app.</p>
+    </div>
+    <ul className="grid gap-4">
+      {USE_CASES.map(({ title, say, ends, then }) => (
+        <li key={title} className="ticket landing-use">
+          <p className="landing-stub"><span className="block text-xs font-medium">{ends[0]}</span>{ends[1]}</p>
+          <div>
+            <h3>{title}</h3>
+            <p className="landing-say"><Mic size={15} aria-hidden />{say}</p>
+            <p className="text-[15px] leading-relaxed text-muted">{then}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
 function Technology() {
   return (
     <section id="stellar" className="landing-tech">
@@ -225,6 +245,31 @@ function Technology() {
   );
 }
 
+const SCREENSHOTS = [
+  ["share", "Share a file", "The Share dialog with a recipient, access role, and end date"],
+  ["assistant", "Review an assistant action", "The command bar with a sharing plan waiting for approval"],
+  ["access", "See who has access", "The access panel showing people, roles, and expiry dates"],
+  ["buy", "Buy access with USDC", "The checkout page for a file priced at 2 test USDC"],
+] as const;
+
+function Screenshots() {
+  return (
+    <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
+      <h2 id="screenshots-heading">Inside Meridio</h2>
+      <div className="landing-gallery-grid">
+        {SCREENSHOTS.map(([file, title, description]) => (
+          <figure key={file}>
+            <a href={`/screenshots/${file}.webp`} target="_blank" rel="noreferrer" aria-label={`View full screenshot of ${title.toLowerCase()}`}>
+              <img src={`/screenshots/${file}.webp`} alt={description} loading="lazy" decoding="async" />
+            </a>
+            <figcaption>{title}</figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Questions() {
   const [open, setOpen] = useState<number | null>(0);
   return (
@@ -249,6 +294,7 @@ function Questions() {
 
 const PlanPicture = () => (
   <div className="grid gap-4">
+    <p className="text-sm text-muted">Sample request</p>
     <p className="border-b border-line pb-4">Find my offer letter and share it with Rahul</p>
     <p className="text-xl font-semibold tracking-tight">Share with Rahul</p>
     <p className="rounded-xl border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Offer letter.pdf</strong><span className="text-[13px] text-muted">File in Internships</span></p>
@@ -262,7 +308,7 @@ function SalePicture() {
   const amount = Number.parseInt(price, 10);
   return (
     <figure>
-      <figcaption className="inline-flex items-center gap-2 font-semibold"><FileText size={19} aria-hidden />Organic chemistry notes.pdf</figcaption>
+      <figcaption className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-2 font-semibold"><FileText size={19} aria-hidden />Organic chemistry notes.pdf</span><span className="text-sm text-muted">Sample sale</span></figcaption>
       <div className="example-line mt-2">
         <span>Price</span>
         <Options label="Example price" values={["2 USDC", "5 USDC", "10 USDC"]} choice={price} select={setPrice} />
@@ -270,7 +316,7 @@ function SalePicture() {
       <dl aria-live="polite" aria-atomic="true" className="grid gap-4 pt-5 text-[15px]">
         {([["Priya", 70], ["Sam", 30]] as const).map(([name, percent]) => (
           <div key={name} className="flex justify-between gap-3">
-            <dt>{name} <span className="text-muted">· {percent}%</span></dt>
+            <dt>{name} <span className="text-muted">{percent}%</span></dt>
             <dd className="font-semibold tabular-nums">{(amount * percent / 100).toFixed(2)} USDC</dd>
           </div>
         ))}
@@ -282,7 +328,7 @@ function SalePicture() {
 
 const HistoryPicture = () => (
   <div className="grid gap-4">
-    <p className="text-xl font-semibold tracking-tight">Rental agreement.pdf</p>
+    <p className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-semibold tracking-tight">Rental agreement.pdf<span className="text-sm font-normal tracking-normal text-muted">Sample history</span></p>
     <Chip tone="good"><BadgeCheck size={16} />Unchanged. It’s exactly version 2</Chip>
     <ol className="divide-y divide-line text-sm">
       {[["ada", "saved version 2", "12 Dec"], ["ada", "shared with landlord until 31 Dec", "11 Dec"], ["ada", "saved version 1", "11 Dec"]].map(([who, did, when]) => (

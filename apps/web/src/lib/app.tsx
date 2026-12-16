@@ -6,7 +6,10 @@ import { type Connected, forgetWallet, loadSigner, rememberWallet, wasDismissed 
 /** Secrets and the search library, kept encrypted in this browser. */
 export const store = createDeviceStore();
 export const network = { ...testnet, deployer: import.meta.env.VITE_DEPLOYER || testnet.deployer };
-export const drive = Drive.connect({ network, apiUrl: import.meta.env.VITE_API_URL ?? "/api", store });
+const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
+export const drive = Drive.connect({ network, apiUrl, store });
+/** Where a program buys something over x402. */
+export const agentLink = (id: string): string => new URL(`${apiUrl}/x402/${id}`, location.origin).href;
 
 /** Asks the passkey or wallet itself to approve, for what a signed-in device may not do. */
 export const ownerSigner = (): Promise<OwnerSigner> => loadSigner(store);
@@ -21,6 +24,8 @@ export const whenSignedOut = (clean: () => Promise<void>) => void onSignOut.add(
 interface App {
   /** `undefined` while this browser's session loads, `null` when signed out. */
   me: Me | null | undefined;
+  /** Why the session hasn't loaded yet. It's tried again by itself. */
+  waitingFor: unknown;
   receipts: Receipt[];
   /** Goes up whenever something changed anywhere, so screens know to read again. */
   changes: number;
@@ -34,11 +39,23 @@ const AppContext = createContext<App | undefined>(undefined);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>();
+  const [waitingFor, setWaitingFor] = useState<unknown>();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [changes, setChanges] = useState(0);
   const changed = useCallback(() => setChanges((n) => n + 1), []);
 
-  useEffect(() => void drive.restore().then(setMe, () => setMe(null)), []);
+  // A bad connection doesn't mean signed out, so the session is kept and tried again.
+  useEffect(() => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const restore = () =>
+      drive.restore().then(setMe, (error: unknown) => {
+        if (!willPass(error)) return setMe(null);
+        setWaitingFor(error);
+        retry = setTimeout(restore, TRY_AGAIN_MS);
+      });
+    void restore();
+    return () => clearTimeout(retry);
+  }, []);
   useEffect(
     () =>
       drive.onReceipt((receipt) => {
@@ -51,6 +68,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const app = useMemo<App>(
     () => ({
       me,
+      waitingFor,
       receipts,
       changes,
       changed,
@@ -69,7 +87,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setMe(null);
       },
     }),
-    [me, receipts, changes, changed],
+    [me, waitingFor, receipts, changes, changed],
   );
   return <AppContext value={app}>{children}</AppContext>;
 }

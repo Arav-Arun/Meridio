@@ -1,6 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { BASE_FEE, Keypair, Operation, rpc, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { ContractRefused, type Network } from "@meridio/core";
 
+/** Stellar says "try again later" when a ledger is full. */
+const SEND_TRIES = 6;
+const SEND_AGAIN_MS = 1_000;
 const CONFIRM_TRIES = 60;
 const CONFIRM_EVERY_MS = 500;
 /** 2 XLM. Ordinary calls cost a small part of this, so anything above it is somebody wasting our money. */
@@ -70,7 +74,11 @@ export class Relayer {
   }
 
   private async confirm(tx: Transaction): Promise<string> {
-    const { hash, status } = await this.rpc.sendTransaction(tx);
+    let { hash, status } = await this.rpc.sendTransaction(tx);
+    for (let tries = 1; status === "TRY_AGAIN_LATER" && tries < SEND_TRIES; tries++) {
+      await sleep(SEND_AGAIN_MS * tries);
+      ({ hash, status } = await this.rpc.sendTransaction(tx));
+    }
     if (status === "ERROR" || status === "TRY_AGAIN_LATER") throw new Error(`Stellar didn't accept the transaction: ${status}`);
     const done = await this.rpc.pollTransaction(hash, { attempts: CONFIRM_TRIES, sleepStrategy: () => CONFIRM_EVERY_MS });
     if (done.status === "SUCCESS") return hash;

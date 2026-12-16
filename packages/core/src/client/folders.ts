@@ -4,12 +4,14 @@ import { lockFor, unlock } from "../boxes.ts";
 import { ContractRefused, driveInterface } from "../chain.ts";
 import { derive, unseal } from "../crypto.ts";
 import { type ChildRecord, type Contents, type Envelope, type FileRecord, type FolderKind, joinHalves, openAsOwner, readContents, readEnvelope, writeDocument } from "../document.ts";
-import { type Home, Role, type View } from "../generated/drive.ts";
+import { type Action, type Approval, type Grant, type Home, Role, type Sharing, type View } from "../generated/drive.ts";
+import { approvalMessage } from "../history.ts";
+import { guardKey } from "../identity.ts";
 import { DriveError } from "./errors.ts";
 import type { Context } from "./session.ts";
 import type { FileEntry, Folder, FolderPage, RoleName, Step } from "./types.ts";
 
-type Report = (step: Step) => void;
+export type Report = (step: Step) => void;
 
 /** A folder whose rules were read from Stellar and whose document was opened. */
 export interface Opened {
@@ -40,15 +42,26 @@ const NOT_FOUND = 1;
 const STALE = 4;
 
 const MAX_TRIES = 5;
+const VIEWS_AT_ONCE = 20;
 
 /** The name of every folder's first key. Later ones are named by the contract. */
 const FIRST_KEY = "0".repeat(64);
 
-export async function view(ctx: Context, id: string, who = ctx.session.account): Promise<View> {
-  return ctx.chain.drive("view", { id: fromHex(id, 32), who }).catch((error: unknown) => {
-    if (error instanceof ContractRefused && error.code === NOT_FOUND) throw new DriveError("not-found");
-    throw error;
-  });
+const missing = (error: unknown): never => {
+  if (error instanceof ContractRefused && error.code === NOT_FOUND) throw new DriveError("not-found");
+  throw error;
+};
+
+export const view = (ctx: Context, id: string, who = ctx.session.account): Promise<View> => ctx.chain.drive("view", { id: fromHex(id, 32), who }).catch(missing);
+
+/** Who a folder itself is shared with, as Stellar has it. */
+export const sharingOf = (ctx: Context, id: string): Promise<Sharing> => ctx.chain.drive("sharing", { id: fromHex(id, 32) }).catch(missing);
+
+/** Stellar limits how much one question may read, so many folders take a few questions. Missing folders are left out. */
+export async function views(ctx: Context, ids: string[], who = ctx.session.account): Promise<Map<string, View>> {
+  const groups = Array.from({ length: Math.ceil(ids.length / VIEWS_AT_ONCE) }, (_, i) => ids.slice(i * VIEWS_AT_ONCE, (i + 1) * VIEWS_AT_ONCE));
+  const answers = await Promise.all(groups.map((group) => ctx.chain.drive("views", { ids: group.map((id) => fromHex(id, 32)), who })));
+  return new Map(answers.flat().map(([id, seen]) => [toHex(id), seen]));
 }
 
 export async function open(ctx: Context, id: string): Promise<Opened> {
@@ -124,7 +137,7 @@ async function halfFromKeeper(ctx: Context, id: string, content: Bytes): Promise
 
 /** The note this person, or a team they are in, was given for a folder. */
 export async function findNote(ctx: Context, id: string): Promise<Note | undefined> {
-  const { people, teams } = await ctx.chain.drive("sharing", { id: fromHex(id, 32) });
+  const { people, teams } = await sharingOf(ctx, id);
   const mine = people.find(([who]) => who === ctx.session.account)?.[1];
   if (mine) return parseNote(await unlock(ctx.session.identity.boxes, await ctx.blocks.get(new Uint8Array(mine.note))));
   for (const [team, grant] of teams) {
@@ -146,7 +159,7 @@ async function readNote(ctx: Context, hash: Uint8Array): Promise<{ half: Bytes }
 export const noteBytes = (note: Note): Bytes => new Uint8Array(new TextEncoder().encode(JSON.stringify(note)));
 
 /** Changes to the unencrypted part of a document. */
-export type EnvelopeChange = Partial<Pick<Envelope, "open" | "listing">>;
+export type EnvelopeChange = { [Field in "open" | "listing"]?: Envelope[Field] | undefined };
 
 /**
  * Applies a change to the folder's newest version and puts the result on Stellar. If somebody else got there first, it
@@ -169,7 +182,7 @@ export async function change(ctx: Context, id: string, report: Report, edit: (co
       ...(forKeeper && { open: forKeeper }),
       ...(listing && { listing }),
     });
-    report({ label: "Encrypted document stored on IPFS", cid: toCid(content) });
+    report({ label: "Encrypted document stored", cid: toCid(content) });
     try {
       const args = driveInterface.args("commit", { by: ctx.session.account, id: fromHex(id, 32), version: seen.folder.version, content });
       const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "commit", args, says: "Save a change to a folder." });
@@ -185,11 +198,19 @@ export async function change(ctx: Context, id: string, report: Report, edit: (co
 const ownerBox = (ctx: Context, owner: string): Promise<Bytes> =>
   owner === ctx.session.account ? Promise.resolve(ctx.session.identity.boxes.public) : ctx.boxKey(owner);
 
+/** Somebody to let in, with their part of the key already locked for them. */
+export interface Guest {
+  who: string;
+  grant: Grant;
+}
+
 export interface NewFolder {
   files?: FileRecord[];
   folders?: ChildRecord[];
   /** Inside another folder: whether people who can open that one can open this one too. */
   follows?: boolean;
+  /** Somebody who gets in from the start. */
+  guest?: Guest;
   /** Only for a folder that is never shared. Others leave this out, so that the keeper can let people in. */
   secret?: Bytes;
 }
@@ -204,7 +225,7 @@ export const newRecord = (name: string, kind: FolderKind = "folder"): ChildRecor
 
 export async function makeFolder(ctx: Context, parent: string | null, child: ChildRecord, wanted: NewFolder, report: Report): Promise<void> {
   const { account, identity } = ctx.session;
-  const { files = [], folders = [], follows = true } = wanted;
+  const { files = [], folders = [], follows = true, guest } = wanted;
   const { id, kind, name, half } = child;
   const halfA = fromBase64Url(half);
   // The keeper hands out the first key while the folder isn't on Stellar yet. Afterwards it follows the folder's rules.
@@ -222,10 +243,15 @@ export async function makeFolder(ctx: Context, parent: string | null, child: Chi
     owner: await ownerBox(ctx, owner),
     contents,
   });
-  report({ label: "Encrypted document stored on IPFS", cid: toCid(content) });
-  const args = driveInterface.args("create", { by: account, id: fromHex(id, 32), home, follows, content });
-  const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "create", args, says: "Make a folder." });
-  report({ label: "Folder made on Stellar", tx });
+  report({ label: "Encrypted document stored", cid: toCid(content) });
+  const made = { by: account, id: fromHex(id, 32), home, follows, content };
+  const { drive } = ctx.chain.network;
+  const tx = await ctx.send(
+    guest
+      ? { contract: drive, method: "create_shared", args: driveInterface.args("create_shared", { ...made, ...guest }), says: "Make a folder and share it." }
+      : { contract: drive, method: "create", args: driveInterface.args("create", made), says: "Make a folder." },
+  );
+  report({ label: guest ? "Made and shared on Stellar" : "Folder made on Stellar", tx });
   ctx.halves.set(id, halfA);
 }
 
@@ -243,24 +269,37 @@ export async function ensureHome(ctx: Context): Promise<void> {
 
 export const homeId = (ctx: Context): string => toHex(ctx.session.identity.home.id);
 
-export async function createFolder(ctx: Context, parent: string, child: ChildRecord, wanted: NewFolder = {}): Promise<Folder> {
-  return ctx.receipts.run(`Make ${child.name}`, async (report) => {
-    await Promise.all([
-      makeFolder(ctx, parent === homeId(ctx) ? null : parent, child, wanted, report),
-      change(ctx, parent, report, (contents) => void contents.folders.push(child)),
-    ]);
-    return toFolder(ctx, child.id, child, await view(ctx, child.id));
-  });
+export const createFolder = (ctx: Context, parent: string, child: ChildRecord, wanted: NewFolder = {}): Promise<Folder> =>
+  ctx.receipts.run(`Make ${child.name}`, (report) => addFolder(ctx, parent, child, wanted, report));
+
+export async function addFolder(ctx: Context, parent: string, child: ChildRecord, wanted: NewFolder, report: Report): Promise<Folder> {
+  await together(
+    () => makeFolder(ctx, parent === homeId(ctx) ? null : parent, child, wanted, report),
+    () => change(ctx, parent, report, (contents) => void contents.folders.push(child)),
+    () => change(ctx, parent, report, (contents) => void (contents.folders = contents.folders.filter(({ id }) => id !== child.id))),
+  );
+  return toFolder(ctx, child.id, child, await view(ctx, child.id));
+}
+
+/**
+ * Makes a folder and lists it above at the same time, which saves waiting for Stellar twice. If it couldn't be made, it
+ * leaves the list again, so nothing points at a folder that isn't there.
+ */
+export async function together(make: () => Promise<void>, list: () => Promise<void>, unlist: () => Promise<void>): Promise<void> {
+  const [made, listed] = await Promise.allSettled([make(), list()]);
+  if (made.status === "rejected") {
+    if (listed.status === "fulfilled") await unlist().catch(() => undefined);
+    throw made.reason;
+  }
+  if (listed.status === "rejected") throw listed.reason;
 }
 
 export async function page(ctx: Context, id: string): Promise<FolderPage> {
   const opened = await open(ctx, id);
   const { contents } = opened;
-  const ids = contents.folders.map((child) => fromHex(child.id, 32));
-  const views = ids.length > 0 ? await ctx.chain.drive("views", { ids, who: ctx.session.account }) : [];
-  const byId = new Map(views.map(([key, seen]) => [toHex(key), seen]));
+  const seenNow = await views(ctx, contents.folders.map((child) => child.id));
   const folders = contents.folders.flatMap((child) => {
-    const seen = byId.get(child.id);
+    const seen = seenNow.get(child.id);
     return seen && seen.access.role !== Role.None ? toFolder(ctx, child.id, child, seen) : [];
   });
   return { folder: toFolder(ctx, id, contents, opened.view), folders, files: await Promise.all(contents.files.map((file) => toFile(ctx, id, file))) };
@@ -277,6 +316,7 @@ export function toFolder(ctx: Context, id: string, { name, kind }: { name: strin
     owner: seen.owner,
     version: seen.folder.version,
     guarded: seen.guard !== null,
+    follows: seen.folder.follows,
   };
 }
 
@@ -308,10 +348,50 @@ export async function lock(ctx: Context, id: string, report: Report): Promise<vo
   report({ label: "Everyone's access ended on Stellar", tx });
 }
 
-/** Takes a folder out of the one above, after its sharing has ended. */
+/** The second, quantum-safe signature that guarded folders ask for. */
+export async function approve(ctx: Context, id: string, action: Action): Promise<Approval | null> {
+  const { guard, folder } = await view(ctx, id);
+  if (!guard) return null;
+  const key = guardKey(ctx.session.identity);
+  return { key: key.public, signature: key.sign(await approvalMessage(folder.history, action)) };
+}
+
+/** Puts a folder inside another one on Stellar. From then on, only the new place's people and its own can open it. */
+export async function relocate(ctx: Context, id: string, to: string, report: Report): Promise<void> {
+  const above = fromHex(to, 32);
+  const args = driveInterface.args("relocate", { by: ctx.session.account, id: fromHex(id, 32), to: above, approval: await approve(ctx, id, { tag: "Moved", values: [above] }) });
+  const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "relocate", args, says: "Move a folder." });
+  report({ label: "Moved on Stellar, and its key changed", tx });
+}
+
+/** Whether anyone was let into this folder by itself: people, teams, a rule, an offer, or a future owner. */
+async function isOpen(ctx: Context, id: string): Promise<boolean> {
+  const { people, teams, rule, offer, next_owner: next } = await sharingOf(ctx, id);
+  return people.length > 0 || teams.length > 0 || offer.length > 0 || rule.tag !== "Closed" || next !== null;
+}
+
+/**
+ * Everything inside a folder that was shared by itself. Those people don't depend on the folder, so ending its own
+ * access wouldn't reach them.
+ */
+export async function openInside(ctx: Context, id: string): Promise<string[]> {
+  const { contents, view: seen } = await open(ctx, id);
+  const alone = contents.files.flatMap((file) => file.alone ?? []);
+  const inside = await views(ctx, [...contents.folders, ...alone].map((child) => child.id));
+  // Folders that were given away are still listed here, but they're somebody else's now.
+  const mine = (child: ChildRecord) => inside.get(child.id)?.owner === seen.owner;
+  const [direct, deeper] = await Promise.all([
+    Promise.all([...contents.folders, ...alone].filter(mine).map(async (child) => ((await isOpen(ctx, child.id)) ? [child.id] : []))),
+    Promise.all(contents.folders.filter(mine).map((child) => openInside(ctx, child.id))),
+  ]);
+  return [...direct, ...deeper].flat();
+}
+
+/** Ends all access to a folder and to everything in it, then takes it out of the one above. */
 export async function removeFolder(ctx: Context, { id, name, parent }: Folder): Promise<void> {
   await ctx.receipts.run(`Delete ${name}`, async (report) => {
-    await lock(ctx, id, report);
+    const inside = await openInside(ctx, id);
+    await Promise.all([id, ...inside].map((each) => lock(ctx, each, report)));
     if (parent) await change(ctx, parent, report, (contents) => void (contents.folders = contents.folders.filter((child) => child.id !== id)));
   });
 }

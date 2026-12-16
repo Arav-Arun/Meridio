@@ -8,13 +8,17 @@ import {
   type Chain,
   concat,
   ContractRefused,
-  type Envelope,
+  type FileVersion,
   fromBase64Url,
   fromHex,
+  joinHalves,
   type KeyRequest,
   lockFor,
+  readContents,
+  readEnvelope,
   Role,
   same,
+  toHex,
   unlock,
   utf8,
 } from "@meridio/core";
@@ -24,18 +28,25 @@ const NOT_FOUND = 1;
 /** Before a folder is on Stellar, only whoever is making it knows its id. They get this one key and no other. */
 const FIRST_KEY = "0".repeat(64);
 
+export interface SoldFile {
+  id: string;
+  /** Names of the folders it's in, below the one that was sold. */
+  path: string[];
+  latest: FileVersion;
+}
+
 /**
  * Guards one half of every folder's key. It never gets the other half, except for folders their owner opened to buyers
  * or to a rule. It keeps no list of who may have what: it asks Stellar each time, so access that ended there has ended
  * here as well. Nothing is stored, because every half can be made again from one secret.
  */
 export class Keeper {
-  private readonly chain: Pick<Chain, "drive" | "directory">;
+  private readonly chain: Pick<Chain, "drive" | "directory" | "network">;
   private readonly blocks: Pick<Blocks, "get">;
   private readonly secret: Bytes;
   private readonly boxes: BoxKeys;
 
-  constructor(chain: Pick<Chain, "drive" | "directory">, blocks: Pick<Blocks, "get">, secret: Bytes) {
+  constructor(chain: Pick<Chain, "drive" | "directory" | "network">, blocks: Pick<Blocks, "get">, secret: Bytes) {
     this.chain = chain;
     this.blocks = blocks;
     this.secret = secret;
@@ -66,8 +77,36 @@ export class Keeper {
     return lockFor(box, other ? concat(half, other) : half);
   }
 
+  /**
+   * Opens a sold folder for a program that pays over x402, since it has no Meridio keys to open it with. This only works
+   * where the owner left both halves here by putting the folder up for sale. `buyer` needs access on Stellar like
+   * anyone else. Without one, the folder has to be for sale right now.
+   */
+  async openSold(folder: string, buyer?: string): Promise<SoldFile[] | undefined> {
+    const id = fromHex(folder, 32);
+    const [view, sharing] = await Promise.all([this.chain.drive("view", { id, who: buyer ?? this.chain.network.drive }), this.chain.drive("sharing", { id })]);
+    if (buyer ? view.access.role === Role.None : sharing.offer.length === 0) return undefined;
+    const content = new Uint8Array(view.folder.content);
+    const half = await this.otherHalf(folder, content);
+    return half && this.filesIn(folder, content, half, []);
+  }
+
+  private async filesIn(folder: string, content: Bytes, half: Bytes, path: string[]): Promise<SoldFile[]> {
+    const envelope = await readEnvelope(this.blocks, content, folder);
+    const { files, folders } = await readContents(envelope, joinHalves(half, this.half(folder, envelope.key)));
+    const inside = await Promise.all(
+      folders.map(async (child) => {
+        const { home, follows, content: below } = (await this.chain.drive("view", { id: fromHex(child.id, 32), who: this.chain.network.drive })).folder;
+        // Anyone can list a folder they once saw in one of their own, so Stellar has to agree that it belongs here.
+        const belongs = follows && home.tag === "Inside" && toHex(home.values[0]) === folder;
+        return belongs ? this.filesIn(child.id, new Uint8Array(below), fromBase64Url(child.half), [...path, child.name]) : [];
+      }),
+    );
+    return [...files.map(({ id, versions }) => ({ id, path, latest: versions.at(-1)! })), ...inside.flat()];
+  }
+
   private async otherHalf(folder: string, content: Bytes): Promise<Bytes | undefined> {
-    const { open } = JSON.parse(new TextDecoder().decode(await this.blocks.get(content))) as Envelope;
+    const { open } = await readEnvelope(this.blocks, content, folder);
     if (!open) return undefined;
     const opened = await unlock(this.boxes, fromBase64Url(open)).catch(() => undefined);
     // It names its folder, so nobody can copy another folder's half into their own and have us read it out.

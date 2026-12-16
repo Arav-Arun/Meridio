@@ -1,5 +1,6 @@
 import type { Blocks } from "./blocks.ts";
-import { type Bytes, fromBase64Url, random, sha256, toBase64Url } from "./bytes.ts";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { type Bytes, fromBase64Url, random, toBase64Url } from "./bytes.ts";
 import { aesKey } from "./crypto.ts";
 
 /** Files are locked in pieces, so a phone never holds a whole video in memory. */
@@ -53,16 +54,31 @@ export async function storeContent(blocks: Blocks, file: Blob, onProgress?: (don
 }
 
 export async function loadContent(blocks: Blocks, content: Content, type: string, onProgress?: (done: number) => void): Promise<Blob> {
-  const key = await aesKey(fromBase64Url(content.key), "decrypt");
-  const count = content.blocks.length;
-  const parts = await inOrder(count, onProgress, async (i) => {
-    const locked = await blocks.get(fromBase64Url(content.blocks[i]!));
-    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce(i, i === count - 1) }, key, locked)]);
-  });
+  const openPiece = await pieceOpener(blocks, content);
+  const parts = await inOrder(content.blocks.length, onProgress, async (i) => new Blob([await openPiece(i)]));
   return new Blob(parts).slice(0, content.size, type);
 }
 
-export const fingerprint = async (file: Blob): Promise<string> => toBase64Url(await sha256(new Uint8Array(await file.arrayBuffer())));
+/** The file one piece at a time, for sending it on without ever holding all of it. */
+export async function* readContent(blocks: Pick<Blocks, "get">, content: Content): AsyncGenerator<Bytes, void> {
+  const openPiece = await pieceOpener(blocks, content);
+  for (let i = 0; i * PIECE < content.size; i++) yield (await openPiece(i)).subarray(0, content.size - i * PIECE);
+}
+
+async function pieceOpener(blocks: Pick<Blocks, "get">, { key: raw, blocks: names }: Content): Promise<(index: number) => Promise<Bytes>> {
+  const key = await aesKey(fromBase64Url(raw), "decrypt");
+  return async (i) => {
+    const locked = await blocks.get(fromBase64Url(names[i]!));
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce(i, i === names.length - 1) }, key, locked));
+  };
+}
+
+/** Reads the file bit by bit, so its size doesn't matter. */
+export async function fingerprint(file: Blob): Promise<string> {
+  const hash = sha256.create();
+  for (let at = 0; at < file.size; at += PIECE) hash.update(new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer()));
+  return toBase64Url(hash.digest());
+}
 
 /** Works on a few pieces at once and returns the results in order. */
 async function inOrder<T>(count: number, onProgress: ((done: number) => void) | undefined, work: (index: number) => Promise<T>): Promise<T[]> {

@@ -14,6 +14,10 @@ export default defineConfig(({ mode, command }) => ({
     port: 5180,
     strictPort: true,
     host: mode === "phone",
-    proxy: { "/api": { target: "http://localhost:8788", rewrite: (path) => path.replace(/^\/api/, "") } },
+    proxy: {
+      "/api": { target: "http://localhost:8788", rewrite: (path) => path.replace(/^\/api/, "") },
+      // Programs that ask a sale link for JSON get its price, and people get the page. Vercel does the same.
+      "/buy": { target: "http://localhost:8788", rewrite: (path) => path.replace(/^\/buy/, "/x402"), bypass: ({ url, headers }) => (headers.accept?.includes("application/json") ? undefined : url) },
+    },
   },
 }));

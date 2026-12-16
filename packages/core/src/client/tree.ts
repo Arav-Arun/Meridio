@@ -1,3 +1,4 @@
+import { isDriveError } from "./errors.ts";
 import { homeId, page } from "./folders.ts";
 import { received } from "./received.ts";
 import type { Context } from "./session.ts";
@@ -20,8 +21,13 @@ export async function everything(ctx: Context): Promise<Branch[]> {
   return [...new Map(branches.flat().map((branch) => [branch.folder.id, branch])).values()];
 }
 
-async function walk(ctx: Context, id: string, path: string[]): Promise<Branch[]> {
-  const opened = await page(ctx, id).catch(() => undefined);
+/** A folder and everything in it. `path` is where the folder itself is. */
+export async function walk(ctx: Context, id: string, path: string[] = []): Promise<Branch[]> {
+  // One broken or closed folder is left out. A bad connection isn't, or half a drive would look like all of it.
+  const opened = await page(ctx, id).catch((error: unknown) => {
+    if (isDriveError(error) && (error.code === "offline" || error.code === "unavailable")) throw error;
+    return undefined;
+  });
   if (!opened) return [];
   const { folder, folders, files } = opened;
   const inside = id === homeId(ctx) ? [] : [...path, folder.name];
@@ -37,7 +43,7 @@ export interface SharedThing {
 }
 
 export async function sharedThings(ctx: Context, branches: Branch[]): Promise<SharedThing[]> {
-  const mine = branches.filter(({ folder }) => folder.role === "owner" && folder.kind === "folder");
+  const mine = branches.filter(({ folder }) => folder.role === "owner" && folder.kind !== "team");
   const places = mine.flatMap(({ folder, path, files }) => {
     const isHome = folder.id === homeId(ctx);
     const inside = isHome ? [] : [...path, folder.name];
@@ -45,5 +51,5 @@ export async function sharedThings(ctx: Context, branches: Branch[]): Promise<Sh
     return isHome ? alone : [{ id: folder.id, name: folder.name, path }, ...alone];
   });
   const things = await Promise.all(places.map(async (place) => ({ ...place, access: await accessList(ctx, place.id) })));
-  return things.filter(({ access: { members, rule, sale } }) => members.length > 0 || rule.tag !== "Closed" || sale);
+  return things.filter(({ access: { members, rule, sale, nextOwner } }) => members.length > 0 || rule.tag !== "Closed" || sale || nextOwner);
 }

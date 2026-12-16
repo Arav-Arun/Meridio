@@ -1,5 +1,6 @@
 import { Account, Address, BASE_FEE, contract, hash, nativeToScVal, Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { type Bytes, concat, random, sha256, utf8 } from "./bytes.ts";
+import { DriveError } from "./client/errors.ts";
 import * as account from "./generated/account.ts";
 import * as directory from "./generated/directory.ts";
 import * as drive from "./generated/drive.ts";
@@ -99,17 +100,36 @@ export function accountAddress(network: Network, salt: Bytes): string {
 export class ContractRefused extends Error {
   /** The contract's own error number, if it gave one. */
   readonly code: number | undefined;
+  /** Whether the person's own account said no, because of the key that signed. */
+  readonly byAccount: boolean;
 
   constructor(detail: string) {
     super(detail);
     this.name = "ContractRefused";
-    const code = /Error\(Contract, #(\d+)\)/.exec(detail)?.[1];
+    // Only the first error is the answer. Later ones are from the log, such as an account turning a key away.
+    const code = /^\D*?Error\(Contract, #(\d+)\)/.exec(detail.split("\n")[0]!)?.[1];
     this.code = code === undefined ? undefined : Number(code);
+    this.byAccount = /^\D*?Error\(Auth,/.test(detail);
   }
 }
 
 /** Reading costs nothing and needs no account, so any address can stand in as the sender. */
 const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+const TRIES = 3;
+const WAIT_MS = 500;
+
+/** Stellar's public servers are sometimes busy for a moment, so a question that failed is asked again. */
+async function patiently<T>(ask: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (tries === TRIES) throw new DriveError("unavailable", `Stellar didn't answer: ${error instanceof Error ? error.message : String(error)}`);
+      await new Promise((resolve) => setTimeout(resolve, WAIT_MS * 2 ** tries));
+    }
+  }
+}
 
 /** Reads contracts straight from Stellar. No server of ours is in between. */
 export class Chain {
@@ -122,7 +142,7 @@ export class Chain {
   }
 
   async ledger(): Promise<number> {
-    return (await this.rpc.getLatestLedger()).sequence;
+    return (await patiently(() => this.rpc.getLatestLedger())).sequence;
   }
 
   /** Whether this account is on Stellar yet. */
@@ -132,7 +152,12 @@ export class Chain {
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
       durability: xdr.ContractDataDurability.persistent,
     });
-    return (await this.rpc.getLedgerEntries(xdr.LedgerKey.contractData(contract))).entries.length > 0;
+    if ((await patiently(() => this.rpc.getLedgerEntries(xdr.LedgerKey.contractData(contract)))).entries.length > 0) return true;
+    // An account nobody used for a month is archived, which hides it here. Calling it brings it back.
+    return this.account(account, "owner").then(() => true, (error: unknown) => {
+      if (error instanceof ContractRefused) return false;
+      throw error;
+    });
   }
 
   async read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
@@ -141,7 +166,7 @@ export class Chain {
       .addOperation(operation)
       .setTimeout(30)
       .build();
-    const answer = await this.rpc.simulateTransaction(transaction);
+    const answer = await patiently(() => this.rpc.simulateTransaction(transaction));
     if (rpc.Api.isSimulationError(answer)) throw new ContractRefused(answer.error);
     if (!answer.result) throw new Error("Stellar gave no answer");
     return answer.result.retval;

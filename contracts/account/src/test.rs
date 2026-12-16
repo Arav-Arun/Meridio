@@ -273,12 +273,21 @@ fn old_keys_make_room_for_new_ones() {
     let w = World::new();
     w.env.mock_all_auths();
     let add = |n: u8, until: u64| w.client().try_add_key(&w.folder(n), &Key { until, reach: Reach::Device });
-    for n in 0..16 {
-        assert_eq!(add(n, NOW + 10), Ok(Ok(())));
+    // Each ends a little later than the one before.
+    for n in 0..9 {
+        assert_eq!(add(n, NOW + 10 + u64::from(n)), Ok(Ok(())));
     }
-    assert_eq!(add(16, NOW + 10), Err(Ok(Error::TooManyKeys)));
-    w.env.ledger().set_timestamp(NOW + 10);
-    assert_eq!(add(16, NOW + 20), Ok(Ok(())));
+    let keys = w.client().keys();
+    assert_eq!(keys.len(), 8);
+    assert!(!keys.contains_key(w.folder(0)) && keys.contains_key(w.folder(8)));
+    // Assistant keys are counted apart, so a busy assistant never signs a device out.
+    for n in 20..29 {
+        w.client().add_key(&w.folder(n), &w.assistant(1));
+    }
+    assert_eq!(w.client().keys().len(), 16);
+    assert!((1..9).all(|n| w.client().keys().contains_key(w.folder(n))));
+    w.env.ledger().set_timestamp(NOW + 2 * HOUR);
+    assert_eq!(add(16, NOW + 3 * HOUR), Ok(Ok(())));
     assert_eq!(w.client().keys().len(), 1);
     w.client().remove_key(&w.folder(16));
     assert_eq!(w.client().keys().len(), 0);
@@ -293,4 +302,16 @@ fn an_account_can_start_with_its_first_device() {
     w.account = w.env.register(AccountContract, (owner, w.home.clone(), keys));
     assert!(w.on_folder("commit", 1).is_ok());
     assert!(w.on_folder("offer_ownership", 1).is_err());
+}
+
+#[test]
+fn an_assistant_moves_folders_only_between_agreed_ones() {
+    let w = World::new();
+    let Reach::Assistant(limit) = w.assistant(1).reach else { unreachable!() };
+    let actions = vec![&w.env, Symbol::new(&w.env, "relocate")];
+    let folders = vec![&w.env, w.folder(1), w.folder(2)];
+    w.add(Key { until: NOW + HOUR, reach: Reach::Assistant(Limit { actions, folders, ..limit }) });
+    let relocate = |to: u8| w.with_key(&w.home.drive, "relocate", (w.account.clone(), w.folder(1), w.folder(to)).into_val(&w.env));
+    assert_eq!(relocate(3), REFUSED);
+    assert_eq!(relocate(2), ALLOWED);
 }

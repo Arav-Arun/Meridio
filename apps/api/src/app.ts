@@ -14,11 +14,13 @@ import {
   toBase64Url,
   toCid,
 } from "@meridio/core";
+import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
+import { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Accounts, readOwner } from "./accounts.ts";
 import type { Faucet } from "./faucet.ts";
@@ -28,9 +30,13 @@ import type { Keeper } from "./keeper.ts";
 import type { Limits } from "./limits.ts";
 import { readRequest, type RelayRequest } from "./permissions.ts";
 import type { Relayer } from "./relayer.ts";
+import { StorageFull } from "./storage.ts";
 import type { IndexStore } from "./store.ts";
+import { type AgentShop, PaymentRefused } from "./x402.ts";
 
 const JSON_LIMIT = 64 * 1024;
+/** Enough for the largest file and then some, while nobody can fill the disk alone. */
+const STORE_A_DAY = 512 * 1024 ** 2;
 const KEYS_AT_ONCE = 32;
 const HEARTBEAT_MS = 25_000;
 const MAX_STREAMS = 256;
@@ -43,6 +49,7 @@ export interface Services {
   faucet: Faucet;
   relayer: Relayer;
   keeper: Keeper;
+  shop: AgentShop;
   blocks: Blocks;
   store: IndexStore;
   indexer: Indexer;
@@ -58,7 +65,7 @@ interface KeysBody {
   link?: { boxes: string; signature: string };
 }
 
-export function createApp({ network, accounts, faucet, relayer, keeper, blocks, store, indexer, limits, webOrigins, visitor }: Services): Hono {
+export function createApp({ network, accounts, faucet, relayer, keeper, shop, blocks, store, indexer, limits, webOrigins, visitor }: Services): Hono {
   const app = new Hono();
   if (webOrigins.length > 0) app.use(cors({ origin: webOrigins, allowMethods: ["GET", "POST"], allowHeaders: ["content-type"], maxAge: 86_400 }));
   const limit = limiter(limits, visitor);
@@ -68,7 +75,9 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof ContractRefused && error.byAccount) return c.json({ error: "key-refused", detail: error.message.slice(0, 200) }, 403);
     if (error instanceof ContractRefused) return c.json({ error: "refused", code: error.code, detail: error.message.slice(0, 200) }, 409);
+    if (error instanceof StorageFull) return refuse(507, "storage-full").getResponse();
     console.error(error);
     return c.json({ error: "unavailable" }, 503);
   });
@@ -106,7 +115,7 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
   app.post("/blocks", atMost(MAX_BLOCK), async (c) => {
     const block = new Uint8Array(await c.req.arrayBuffer());
     if (block.length === 0) throw refuse(400, "bad-request");
-    limit(c, "store", 2 * 1024 ** 3, DAY, block.length);
+    limit(c, "store", STORE_A_DAY, DAY, block.length);
     return c.json({ cid: toCid(await blocks.put(block)) }, 201);
   });
 
@@ -165,7 +174,44 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
     return c.json({ folders: store.foldersOf([address(c.req.param("account")), ...teams.map(folderId)]) });
   });
 
-  /** Sends a folder's id whenever it changes, or the account's address when something new was shared with it. */
+  /** Where programs buy what is for sale: the price first, then the files once a payment comes with the request. */
+  app.get("/x402/:folder", async (c) => {
+    limit(c, "x402", 600, 10 * MINUTE);
+    const folder = folderId(c.req.param("folder"));
+    const quote = await shop.quote(folder);
+    if (!quote) throw refuse(404, "not-found");
+    c.header("cache-control", "private, no-store");
+    const signed = c.req.header("payment-signature");
+    const ask = (error: string) => c.json({ ...quote, error }, 402, { "payment-required": encodePaymentRequiredHeader({ ...quote, error }) });
+    if (!signed) return ask("Payment required");
+    try {
+      const delivery = await shop.buy(folder, quote, parse(() => decodePaymentSignatureHeader(signed)));
+      void indexer.catchUp().catch(() => undefined);
+      const { transaction, buyer: payer } = delivery;
+      return c.json(delivery, 200, { "payment-response": encodePaymentResponseHeader({ success: true, transaction, payer, network: shop.chainName }) });
+    } catch (error) {
+      if (!(error instanceof PaymentRefused)) throw error;
+      c.header("payment-response", encodePaymentResponseHeader({ success: false, errorReason: error.message, transaction: "", network: shop.chainName }));
+      return ask(error.message);
+    }
+  });
+
+  app.get("/x402/:folder/files/:file", async (c) => {
+    limit(c, "x402-files", 200, 10 * MINUTE);
+    const found = await shop.open(folderId(c.req.param("folder")), c.req.param("file"), address(c.req.query("buyer") ?? ""), c.req.query("pass") ?? "");
+    if (!found) throw refuse(403, "no-access");
+    const { file, pieces } = found;
+    // What somebody sells is never shown as a page of ours.
+    return c.body(Readable.toWeb(Readable.from(pieces)) as ReadableStream<Bytes>, 200, {
+      "content-type": "application/octet-stream",
+      "content-length": String(file.size),
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+    });
+  });
+
+  /** Sends a folder's id whenever it changes, or the account's address when its access to anything changed. */
   app.get("/live", (c) => {
     const folders = (c.req.query("folders") ?? "").split(",").filter(Boolean);
     if (folders.length > LIVE_FOLDERS) throw refuse(400, "bad-request");
@@ -193,13 +239,14 @@ export function createApp({ network, accounts, faucet, relayer, keeper, blocks, 
       };
       stream.onAbort(close);
       try {
-        const known = new Set(account ? store.foldersOf([account]) : []);
+        let known = account ? store.foldersOf([account]) : [];
         stop = indexer.onChange((changed) => {
           for (const folder of changed) if (watched.has(folder)) void stream.writeSSE({ data: folder });
           if (!account) return;
-          const shared = store.foldersOf([account]);
-          if (shared.some((folder) => !known.has(folder) || changed.includes(folder))) void stream.writeSSE({ data: account });
-          for (const folder of shared) known.add(folder);
+          const before = known;
+          known = store.foldersOf([account]);
+          // A folder that somebody was removed from is only in the earlier list.
+          if (changed.some((folder) => before.includes(folder) || known.includes(folder))) void stream.writeSSE({ data: account });
         });
         while (!stream.aborted) {
           await stream.writeSSE({ event: "still-here", data: "" });

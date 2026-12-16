@@ -1,4 +1,4 @@
-import type { OpenedLink } from "@meridio/core";
+import type { LinkFile, OpenedLink } from "@meridio/core";
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
@@ -8,9 +8,7 @@ import { FileIcon } from "../components/rows.tsx";
 import { Button, ErrorNote, Skeleton, Wordmark } from "../components/ui.tsx";
 import { drive, useAction } from "../lib/app.tsx";
 import { formatBytes, formatUntil } from "../lib/format.ts";
-import { saveBlob } from "../lib/save.ts";
-
-type LinkFile = OpenedLink["files"][number];
+import { saveBlob, saveTogether } from "../lib/save.ts";
 
 /** What somebody sees when they open a link. They don't need an account. */
 export function LinkPage() {
@@ -21,6 +19,7 @@ export function LinkPage() {
 function SharedFiles({ fragment }: { fragment: string }) {
   const [opened, setOpened] = useState<OpenedLink>();
   const [error, setError] = useState<unknown>();
+  const saving = useAction();
   useEffect(() => void drive.openLink(fragment).then(setOpened, setError), [fragment]);
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-7 px-5 py-8">
@@ -29,6 +28,8 @@ function SharedFiles({ fragment }: { fragment: string }) {
       {opened && (
         <main className="flex flex-col gap-6 [overflow-wrap:anywhere]">
           <div><h1 className="text-3xl font-bold tracking-[-0.04em]">{opened.name}</h1><p className="mt-2 text-sm text-muted">{formatUntil(opened.until)}. Opened on this device, so nobody in between can read it.</p></div>
+          {opened.files.length > 1 && <Button className="w-fit" busy={saving.busy} onClick={() => void saving.run(() => saveTogether(opened.name, opened.files))}><Download size={16} aria-hidden />Download all</Button>}
+          <ErrorNote error={saving.error} />
           {opened.files.length === 0 && <p>There are no files in here yet.</p>}
           {opened.files.map((file, i) => <OpenedFile key={i} file={file} open={opened.files.length === 1} />)}
         </main>
@@ -53,7 +54,7 @@ function OpenedFile({ file, open }: { file: LinkFile; open: boolean }) {
     <section className="surface flex flex-col gap-4 rounded-2xl p-4">
       <div className="flex items-center gap-3">
         <FileIcon type={file.type} name={file.name} />
-        <span className="min-w-0 flex-1"><strong className="block truncate font-semibold">{file.name}</strong><span className="text-sm text-muted">{formatBytes(file.size)}</span></span>
+        <span className="min-w-0 flex-1"><strong className="block truncate font-semibold">{file.name}</strong><span className="block truncate text-sm text-muted">{file.path.length > 0 && `${file.path.join(" / ")}, `}{formatBytes(file.size)}</span></span>
         <Button variant="primary" busy={busy} onClick={() => void run(async () => saveBlob(await load(), file.name))}><Download size={16} aria-hidden />Download</Button>
       </div>
       {blob && <Content blob={blob} name={file.name} type={file.type} />}

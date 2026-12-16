@@ -6,6 +6,17 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/buy/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*application/json.*"
+        }
+      ],
+      "destination": "https://meridio-api.fly.dev/x402/:id"
+    },
+    {
       "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }

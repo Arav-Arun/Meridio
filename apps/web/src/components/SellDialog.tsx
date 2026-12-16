@@ -1,10 +1,10 @@
-import { formatAmount, parseAmount, type Place, type Sale } from "@meridio/core";
+import { formatAmount, parseAmount, type NewSale, type Place } from "@meridio/core";
 import { Plus, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { drive, network, useAction, useApp, useLoad } from "../lib/app.tsx";
 import { splitPrice } from "../lib/split.ts";
 import { tokenName } from "../lib/format.ts";
-import { CopyLink } from "./ShareDialog.tsx";
+import { SendLink } from "./SendLink.tsx";
 import { Button, Dialog, ErrorNote, Field, inputClass, Picker, Skeleton } from "./ui.tsx";
 
 const DAYS = [[0, "Forever"], [7, "A week"], [30, "A month"], [365, "A year"]] as const;
@@ -12,8 +12,6 @@ const DAYS = [[0, "Forever"], [7, "A week"], [30, "A month"], [365, "A year"]] a
 interface Props {
   place: Place;
   name: string;
-  files: number;
-  bytes: number;
   /** The folder that is or was for sale, if there is one already. */
   existing: string | null;
   onClose: () => void;
@@ -30,8 +28,8 @@ export function SellDialog(props: Props) {
   if (selling) {
     return (
       <Dialog title={`${name} is for sale`} onClose={onClose}>
-        <p className="text-sm text-muted">Anyone with this link can buy it. They get in as soon as Stellar has moved the money.</p>
-        <CopyLink url={shopLink(selling)} />
+        <p className="text-sm text-muted">Anyone with this link can buy it. They get in as soon as Stellar has moved the money, and keep what they paid for if you stop selling.</p>
+        <SendLink url={shopLink(selling)} title={name} />
         <ErrorNote error={failed} />
         <div className="flex justify-between gap-2">
           <Button variant="quiet" className="text-danger" busy={busy} onClick={() => void run(async () => (await drive.stopSelling(selling), onClose()))}>Stop selling</Button>
@@ -48,7 +46,7 @@ export function SellDialog(props: Props) {
   );
 }
 
-function SellForm({ place, name, files, bytes, onClose, onMade }: Props & { onMade: (id: string) => void }) {
+function SellForm({ place, name, onClose, onMade }: Props & { onMade: (id: string) => void }) {
   const { me } = useApp();
   const [price, setPrice] = useState("2");
   const [token, setToken] = useState(network.usdc);
@@ -67,7 +65,7 @@ function SellForm({ place, name, files, bytes, onClose, onMade }: Props & { onMa
     void run(async () => {
       const people = await Promise.all(others.map((other) => drive.findPerson(other.name)));
       const payees = [...people.map(({ account }, i) => ({ to: account, percent: Number(others[i]!.percent) })), { to: me!.account, percent: split.percent }];
-      const sale: Sale = { price: amount, token, days, payees, listing: { title: title.trim(), about: about.trim(), files, bytes } };
+      const sale: NewSale = { price: amount, token, days, payees, listing: { title: title.trim(), about: about.trim() } };
       onMade(await drive.sell(place, sale));
     });
   };
@@ -86,7 +84,7 @@ function SellForm({ place, name, files, bytes, onClose, onMade }: Props & { onMa
       <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Buyers can open it for</span><Picker label="How long it lasts" value={days} options={DAYS as readonly (readonly [number, string])[]} onPick={setDays} /></div>
       <Field label="Public title"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} /></Field>
       <Field label="Public description" hint="Anyone with the sale link can see the title and description. Change the title to keep the original name private."><textarea className={inputClass} rows={2} value={about} onChange={(event) => setAbout(event.target.value)} maxLength={300} /></Field>
-      <p className="rounded-xl bg-ticket p-3 text-sm">Meridio’s key service will hold the full key to this item so buyers can open it while you’re offline.</p>
+      <p className="rounded-xl bg-ticket p-3 text-sm">Meridio’s key service will hold the full key to this item so buyers can open it while you’re offline. If an AI agent buys it, our server opens the files to send them.</p>
       <div className="flex flex-col gap-2 text-sm">
         <span className="font-medium">Split the money</span>
         {others.map((other, i) => (

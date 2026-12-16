@@ -32,7 +32,7 @@ function Item({ item: { folder, from, offered } }: { item: Received }) {
       <Ticket
         address={from.account}
         title={folder.name}
-        subtitle={folder.role === "owner" ? "Yours now. Add it to My drive to finish." : offered ? `${from.name} wants to give you this` : `From ${from.name}`}
+        subtitle={folder.role === "owner" ? "Yours now. Add it to My drive to finish." : offered ? `${from.name} wants to give you this` : folder.kind === "request" ? `${from.name} asked you for this. Open it to add your files.` : `From ${from.name}`}
         role={folder.role ?? "owner"}
         until={folder.until}
         {...(folder.role && { href: `/drive/${folder.id}` })}

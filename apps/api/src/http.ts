@@ -7,7 +7,7 @@ import type { Limits } from "./limits.ts";
 export const MINUTE = 60 * 1000;
 export const DAY = 24 * 60 * MINUTE;
 
-export const refuse = (status: 400 | 403 | 404 | 413 | 429, error: DriveErrorCode) =>
+export const refuse = (status: 400 | 403 | 404 | 413 | 429 | 507, error: DriveErrorCode) =>
   new HTTPException(status, { res: Response.json({ error }, { status }) });
 
 /** Turns malformed input into a 400 instead of a crash. */

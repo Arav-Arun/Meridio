@@ -1,0 +1,21 @@
+# Meridio
+
+> A private drive on Stellar testnet. People share encrypted files with an end date, and sell them. Programs can buy what is for sale with x402, without an account.
+
+## Buying a file
+
+A sale link looks like https://meridioapp.xyz/buy/<id>. Ask for it with the header `Accept: application/json`, or use https://meridio-api.fly.dev/x402/<id> directly.
+
+1. The answer is `402 Payment Required`. The `PAYMENT-REQUIRED` header has the price: scheme `exact`, network `stellar:testnet`, and USDC or XLM. Amounts have seven decimals, so 20000000 is 2 USDC.
+2. Sign the payment with any x402 version 2 client for Stellar, such as `@x402/fetch` with `@x402/stellar`, and ask again with the `PAYMENT-SIGNATURE` header. Meridio pays the network fee.
+3. The answer is `200` with JSON: `title`, `until` (Unix time, or null when access never ends), `transaction`, and `files`. Each file has `name`, `type`, `size`, `sha256` (hex) and `url`.
+4. Download each `url`. It works until your access ends on Stellar. Keep it private, because it opens the file for whoever has it.
+
+The payment and your access are one Stellar transaction, so you can't pay without getting in. A refused payment answers `402` again and says why. Sales that split the money between several sellers can only be bought on the page.
+
+An account needs a USDC trustline before it can hold test USDC. `POST https://meridio-api.fly.dev/top-up/<account>` then sends it some.
+
+## More
+
+- [Source code](https://github.com/Arav-Arun/Meridio)
+- [How the payment works](https://github.com/Arav-Arun/Meridio/blob/main/docs/x402.md)

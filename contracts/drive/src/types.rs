@@ -104,6 +104,8 @@ pub enum Action {
     OwnershipTaken,
     Guarded(BytesN<32>),
     Unguarded,
+    /// Put inside another folder.
+    Moved(Id),
 }
 
 #[contracttype]
@@ -160,8 +162,8 @@ pub enum Error {
     BadGrant = 7,
     BadOffer = 8,
     NotForSale = 9,
-    /// The price changed since the buyer saw it.
-    WrongPrice = 10,
+    /// The price or the days changed since the buyer saw them.
+    OfferChanged = 10,
     /// This folder needs its guard key's approval.
     NeedsApproval = 11,
 }

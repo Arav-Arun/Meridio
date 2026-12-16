@@ -12,7 +12,10 @@ const TABLES = `
   create table if not exists place (only integer primary key check (only = 1), cursor text not null) strict;
 `;
 
-/** What we remember from the contract's public events. All of it could be rebuilt from Stellar. */
+/**
+ * What we remember from the contract's public events. Stellar's public servers keep those for about a week, so rebuilding
+ * older ones needs a full archive. Who has access never depends on this.
+ */
 export class IndexStore {
   private readonly db: DatabaseSync;
 

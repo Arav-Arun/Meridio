@@ -59,6 +59,18 @@ pub fn owner(env: &Env, folder: &Folder) -> Result<Address, Error> {
     }
 }
 
+/// Whether `id` is this folder or one of the folders above it.
+pub fn is_under(env: &Env, folder: &Id, id: &Id) -> Result<bool, Error> {
+    let mut at = folder.clone();
+    loop {
+        if at == *id {
+            return Ok(true);
+        }
+        let Home::Inside(above) = store::folder(env, &at)?.home else { return Ok(false) };
+        at = above;
+    }
+}
+
 /// How many folders are above this one.
 pub fn depth(env: &Env, folder: &Folder) -> Result<u32, Error> {
     let mut depth = 0;

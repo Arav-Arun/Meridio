@@ -1,10 +1,11 @@
 import type { Place, ShareTerms } from "@meridio/core";
-import { Check, Copy, LinkIcon, LoaderCircle, UserRound, Users } from "lucide-react";
+import { Check, LinkIcon, LoaderCircle, UserRound, Users } from "lucide-react";
 import { type FormEvent, useDeferredValue, useState } from "react";
 import { drive, useAction, useLoad } from "../lib/app.tsx";
 import { cx } from "../lib/format.ts";
 import { ROLE } from "../lib/words.ts";
 import { useEndDate } from "./EndDate.tsx";
+import { SendLink } from "./SendLink.tsx";
 import { Button, Dialog, ErrorNote, Field, inputClass, Picker } from "./ui.tsx";
 
 type To = "person" | "team" | "link";
@@ -52,7 +53,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
   if (result) {
     return (
       <Dialog title={result.link ? "Your link is ready" : "Shared"} onClose={onClose}>
-        {result.link ? <CopyLink url={result.link} /> : <p className="flex items-center gap-2 text-sm"><Check size={17} className="text-private" aria-hidden />{result.shared} can open {name} now.</p>}
+        {result.link ? <SendLink url={result.link} title={name} /> : <p className="flex items-center gap-2 text-sm"><Check size={17} className="text-private" aria-hidden />{result.shared} can open {name} now.</p>}
         <Button variant="primary" className="self-end" onClick={onClose}>Done</Button>
       </Dialog>
     );
@@ -106,17 +107,4 @@ export function usePerson(typed: string) {
   if (error) return { hint: <span className="text-danger">Nobody here is called {name}.</span> };
   if (!data) return { hint: <span className="inline-flex items-center gap-1.5"><LoaderCircle size={13} className="animate-spin" aria-hidden />Looking up {name}</span> };
   return { found: data, hint: <span className="inline-flex items-center gap-1.5 text-private"><Check size={14} aria-hidden />Found {data.name}. The folder’s key will be locked for them only.</span> };
-}
-
-export function CopyLink({ url, label = "Link" }: { url: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex gap-2">
-      <input readOnly value={url} className={cx(inputClass, "min-w-0 bg-paper")} aria-label={label} onFocus={(event) => event.target.select()} />
-      <Button aria-label={copied ? "Copied" : `Copy ${label.toLowerCase()}`} onClick={(event) => {
-        const input = event.currentTarget.previousElementSibling as HTMLInputElement;
-        void navigator.clipboard.writeText(url).then(() => setCopied(true), () => input.focus());
-      }}><Copy size={16} aria-hidden />{copied ? "Copied" : "Copy"}</Button>
-    </div>
-  );
 }

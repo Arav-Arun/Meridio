@@ -30,6 +30,18 @@ pnpm run check:deployment
 
 The last command also checks the HTTPS redirect from `www`. Both checks read the app, its assets, browser policies, the API health endpoint and the live event stream. To check another release, pass the web origin and API origin as arguments.
 
+## Backups
+
+Fly copies the volume once a day and keeps each copy for 14 days. Take one by hand before a risky change, and check that it's there:
+
+```sh
+flyctl volumes list --app meridio-api
+flyctl volumes snapshots create <volume id> --app meridio-api
+flyctl volumes snapshots list <volume id> --app meridio-api
+```
+
+`flyctl volumes create meridio_data --snapshot-id <snapshot id> --size 3 --app meridio-api` makes a new volume from a copy. The blocks in it are encrypted. Keep the secrets somewhere else, because a snapshot doesn't contain them, and without `KEEPER_KEY` people can't open what was shared with them.
+
 ## Optional VM deployment
 
 The web app can stay on Vercel. The API needs one running Node process for live updates, transaction queues and the Stellar event indexer. It also needs persistent storage for the encrypted blocks and SQLite database.
@@ -47,6 +59,8 @@ The web app can stay on Vercel. The API needs one running Node process for live 
 API_HOST=api.example.com
 WEB_ORIGINS=https://meridioapp.xyz,https://www.meridioapp.xyz,https://meridio-kappa.vercel.app
 ```
+
+`compose.yaml` also sets `PUBLIC_URL` from `API_HOST`, because the API gives AI agents full addresses to [download what they bought](x402.md).
 
 ## Moving an existing drive from Fly
 

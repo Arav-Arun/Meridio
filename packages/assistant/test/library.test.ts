@@ -5,7 +5,7 @@ import { labelFor } from "../src/group.ts";
 import { Library } from "../src/library.ts";
 
 const me = { account: "C", name: "ada" };
-const folder = (id: string, name: string): Folder => ({ id, name, kind: "folder", parent: null, role: "owner", until: null, owner: "C", version: 1, guarded: false });
+const folder = (id: string, name: string): Folder => ({ id, name, kind: "folder", parent: null, role: "owner", until: null, owner: "C", version: 1, guarded: false, follows: true });
 const file = (id: string, name: string, version = 1): FileEntry => ({ id, folder: "home", name, type: "text/plain", size: 1, version, at: 1_780_000_000, by: me, alone: null });
 
 function memory(): DeviceStore {
@@ -33,6 +33,16 @@ test("finds files by name, by what's inside and by meaning", async () => {
   assert.equal(await first("project folder"), "Project");
   assert.equal((await library.search("internship"))[0]?.quote, "We are happy to offer you an internship");
   assert.equal(library.entries.some(({ name }) => name === "My drive"), false);
+});
+
+test("understands questions and everyday words", async () => {
+  const paper: Record<string, string> = { a: "Total due: 24,000 rupees", b: "The client likes the second logo", c: "Subject, Grade. Maths, A" };
+  const library = new Library(memory(), async ({ id }) => paper[id]!, embed);
+  await library.sync(home([file("a", "Invoice 014.txt"), file("b", "Logo feedback.txt"), file("c", "Sem 4.csv")]), "home");
+  const first = async (query: string) => (await library.search(query))[0]?.entry.name;
+  assert.equal(await first("how much do they owe me?"), "Invoice 014.txt");
+  assert.equal(await first("what were my exam results"), "Sem 4.csv");
+  assert.equal(await first("which logos do they like"), "Logo feedback.txt");
 });
 
 test("reads each version once and forgets what can't be opened any more", async () => {

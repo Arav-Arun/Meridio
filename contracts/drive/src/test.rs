@@ -3,11 +3,11 @@ extern crate std;
 use ml_dsa::{ExpandedSigningKey, MlDsa44};
 use soroban_sdk::{
     contract, contractimpl, symbol_short,
-    testutils::{Address as _, Events, Ledger},
+    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     vec,
     xdr::ToXdr,
-    Address, BytesN, Env, TryFromVal, Vec,
+    Address, BytesN, Env, IntoVal, TryFromVal, Vec,
 };
 
 use crate::{history::fold, *};
@@ -335,11 +335,12 @@ fn buying_pays_everyone_exactly() {
     for bad in [offer(0, [5000, 5000]), offer(10, [5000, 4999]), offer(10, [u32::MAX, 2])] {
         assert_eq!(refused!(w.drive.try_sell(&w.owner, &id, &bad, &None)), Error::BadOffer);
     }
-    assert_eq!(refused!(w.drive.try_buy(&buyer, &id, &101)), Error::NotForSale);
+    assert_eq!(refused!(w.drive.try_buy(&buyer, &id, &101, &30)), Error::NotForSale);
     w.drive.sell(&w.owner, &id, &offer(101, [3333, 6667]), &None);
-    assert_eq!(refused!(w.drive.try_buy(&buyer, &id, &100)), Error::WrongPrice);
+    assert_eq!(refused!(w.drive.try_buy(&buyer, &id, &100, &30)), Error::OfferChanged);
+    assert_eq!(refused!(w.drive.try_buy(&buyer, &id, &101, &0)), Error::OfferChanged);
     let before = w.key(&id);
-    w.drive.buy(&buyer, &id, &101);
+    w.drive.buy(&buyer, &id, &101, &30);
     assert_eq!([token.balance(&buyer), token.balance(&author), token.balance(&editor)], [899, 33, 68]);
     assert_eq!(w.drive.view(&id, &buyer).access, Access { role: Role::Viewer, until: Some(NOW + 30 * DAY) });
     // Being invited for a shorter time doesn't hide what was paid for.
@@ -347,7 +348,7 @@ fn buying_pays_everyone_exactly() {
     assert_eq!(w.drive.view(&id, &buyer).access.until, Some(NOW + 30 * DAY));
 
     // Paying again adds to the time left, and ending the sale or locking the folder takes nothing away.
-    w.drive.buy(&buyer, &id, &101);
+    w.drive.buy(&buyer, &id, &101, &30);
     w.drive.stop_selling(&w.owner, &id);
     w.drive.lock(&w.owner, &id);
     assert_eq!(w.drive.view(&id, &buyer).access.until, Some(NOW + 60 * DAY));
@@ -358,6 +359,41 @@ fn buying_pays_everyone_exactly() {
 }
 
 #[test]
+fn a_signed_payment_is_enough_to_buy_over_x402() {
+    let w = World::new();
+    let id = w.top(1);
+    let [buyer, stranger] = [w.someone(), w.someone()];
+    let token = w.token(&buyer, 100);
+    let payees = vec![&w.env, Payee { to: w.owner.clone(), share: 10_000 }];
+    w.drive.sell(&w.owner, &id, &Offer { token: token.address.clone(), price: 10, days: 7, payees }, &None);
+    let pay = |to: &Address, amount: i128| {
+        w.env.mock_auths(&[MockAuth {
+            address: &buyer,
+            invoke: &MockAuthInvoke { contract: &token.address, fn_name: "transfer", args: (&buyer, to, amount).into_val(&w.env), sub_invokes: &[] },
+        }]);
+    };
+
+    // Paying somebody else, paying less, or someone else's signature buys nothing.
+    for (to, amount) in [(&stranger, 10), (&w.owner, 9)] {
+        pay(to, amount);
+        assert!(w.drive.try_buy_x402(&buyer, &id, &10, &7).is_err());
+    }
+    pay(&w.owner, 10);
+    assert!(w.drive.try_buy_x402(&stranger, &id, &10, &7).is_err());
+    assert_eq!(refused!(w.drive.try_buy_x402(&buyer, &id, &10, &30)), Error::OfferChanged);
+    assert_eq!(refused!(w.drive.try_buy_x402(&w.drive.address, &id, &10, &7)), Error::NotAllowed);
+    assert_eq!((token.balance(&buyer), w.role(&id, &buyer)), (100, Role::None));
+
+    pay(&w.owner, 10);
+    w.drive.buy_x402(&buyer, &id, &10, &7);
+    assert_eq!((token.balance(&buyer), token.balance(&w.owner)), (90, 10));
+    assert_eq!(w.drive.view(&id, &buyer).access, Access { role: Role::Viewer, until: Some(NOW + 7 * DAY) });
+    // The payment alone doesn't stand in for the buyer's signature anywhere else.
+    pay(&w.owner, 10);
+    assert!(w.drive.try_buy(&buyer, &id, &10, &7).is_err());
+}
+
+#[test]
 fn someone_without_the_money_gets_nothing() {
     let w = World::new();
     let id = w.top(1);
@@ -365,7 +401,7 @@ fn someone_without_the_money_gets_nothing() {
     let token = w.token(&buyer, 5);
     let payees = vec![&w.env, Payee { to: w.owner.clone(), share: 10_000 }];
     w.drive.sell(&w.owner, &id, &Offer { token: token.address.clone(), price: 6, days: 0, payees }, &None);
-    assert!(w.drive.try_buy(&buyer, &id, &6).is_err());
+    assert!(w.drive.try_buy(&buyer, &id, &6, &0).is_err());
     assert_eq!((w.role(&id, &buyer), token.balance(&buyer)), (Role::None, 5));
 }
 
@@ -464,5 +500,98 @@ fn nobody_can_act_for_somebody_else() {
     assert!(w.drive.try_commit(&w.owner, &id, &1, &w.hash(2)).is_err());
     assert!(w.drive.try_share(&w.owner, &id, &w.someone(), &w.grant(Role::Viewer, None), &None).is_err());
     assert!(w.drive.try_lock(&w.owner, &id).is_err());
-    assert!(w.drive.try_buy(&w.owner, &id, &1).is_err());
+    assert!(w.drive.try_buy(&w.owner, &id, &1, &0).is_err());
+}
+
+#[test]
+fn moving_a_folder_leaves_the_old_people_behind() {
+    let w = World::new();
+    let [open, private] = [w.top(1), w.top(2)];
+    let letter = w.inside(&open, 3, true);
+    let [neighbour, guest] = [w.someone(), w.someone()];
+    w.share(&open, &neighbour, Role::Viewer, None);
+    w.share(&letter, &guest, Role::Viewer, None);
+    let before = w.key(&letter);
+    assert_eq!(w.role(&letter, &neighbour), Role::Viewer);
+
+    w.drive.relocate(&w.owner, &letter, &private, &None);
+    assert_eq!(w.role(&letter, &neighbour), Role::None);
+    assert_eq!(w.role(&letter, &guest), Role::Viewer);
+    assert_ne!(w.key(&letter), before);
+    // Whoever can open the new place can open it there.
+    w.share(&private, &neighbour, Role::Editor, None);
+    assert_eq!(w.role(&letter, &neighbour), Role::Editor);
+}
+
+#[test]
+fn folders_only_move_where_they_fit() {
+    let w = World::new();
+    let [a, theirs] = [w.top(1), w.hash(50)];
+    let b = w.inside(&a, 2, true);
+    let c = w.inside(&b, 3, true);
+    let other = w.someone();
+    w.drive.create(&other, &theirs, &Home::Top(other.clone(), w.hash(0)), &false, &w.hash(50));
+    w.drive.share(&other, &theirs, &w.owner, &w.grant(Role::Manager, None), &None);
+    for (folder, to) in [(&a, &a), (&a, &c), (&b, &theirs)] {
+        assert_eq!(refused!(w.drive.try_relocate(&w.owner, folder, to, &None)), Error::NotAllowed);
+    }
+    w.share(&a, &other, Role::Manager, None);
+    assert_eq!(refused!(w.drive.try_relocate(&other, &b, &theirs, &None)), Error::NotAllowed);
+    let deepest = (4..7).fold(c, |above, n| w.inside(&above, n, true));
+    let loose = w.top(20);
+    assert_eq!(refused!(w.drive.try_relocate(&w.owner, &loose, &deepest, &None)), Error::TooDeep);
+}
+
+#[test]
+fn a_new_owner_is_free_of_what_the_old_one_set_up_inside() {
+    let w = World::new();
+    let parent = w.top(1);
+    let shop = w.inside(&parent, 2, true);
+    let [next, buyer, waiting] = [w.someone(), w.someone(), w.someone()];
+    let token = w.token(&buyer, 100);
+    let offer = |to: &Address| Offer { token: token.address.clone(), price: 10, days: 0, payees: vec![&w.env, Payee { to: to.clone(), share: 10_000 }] };
+    w.drive.sell(&w.owner, &shop, &offer(&w.owner), &None);
+    w.drive.offer_ownership(&w.owner, &shop, &waiting, &w.hash(8), &None);
+    w.drive.guard(&w.owner, &shop, &Some(w.hash(7)), &None);
+    w.drive.offer_ownership(&w.owner, &parent, &next, &w.hash(8), &None);
+    w.drive.accept_ownership(&next, &parent);
+
+    assert_eq!(refused!(w.drive.try_buy(&buyer, &shop, &10, &0)), Error::NotForSale);
+    assert_eq!(refused!(w.drive.try_accept_ownership(&waiting, &shop)), Error::NotFound);
+    let sharing = w.drive.sharing(&shop);
+    assert!(sharing.offer.is_empty() && sharing.next_owner.is_none());
+    assert_eq!(w.drive.view(&shop, &next).guard, None);
+    // The new owner can sell it, and is the one who gets paid.
+    w.drive.sell(&next, &shop, &offer(&next), &None);
+    w.drive.buy(&buyer, &shop, &10, &0);
+    assert_eq!((token.balance(&w.owner), token.balance(&next)), (0, 10));
+}
+
+#[test]
+fn the_contract_stays_for_as_long_as_it_is_used() {
+    use soroban_sdk::testutils::storage::Instance;
+    let w = World::new();
+    w.top(1);
+    let days = w.env.as_contract(&w.drive.address, || w.env.storage().instance().get_ttl()) / (24 * 60 * 60 / 5);
+    assert!(days >= 29, "{days} days");
+}
+
+#[test]
+fn a_folder_can_start_with_its_first_guest() {
+    let w = World::new();
+    let parent = w.top(1);
+    let [guest, editor] = [w.someone(), w.someone()];
+    let home = Home::Inside(parent.clone());
+    let make = |by: &Address, n: u8| w.drive.try_create_shared(by, &w.hash(n), &home, &true, &w.hash(n), &guest, &w.grant(Role::Viewer, None));
+    assert_eq!(make(&w.owner, 2), Ok(Ok(())));
+    let seen = w.drive.view(&w.hash(2), &guest);
+    assert_eq!((seen.access.role, seen.folder.entries), (Role::Viewer, 2));
+    assert_eq!(w.role(&parent, &guest), Role::None);
+    // Editors may add folders, but not let anyone in.
+    w.share(&parent, &editor, Role::Editor, None);
+    assert_eq!(refused!(make(&editor, 3)), Error::NotAllowed);
+    // Where a second signature is needed, this shortcut can't be used, and nothing is left behind.
+    w.drive.guard(&w.owner, &parent, &Some(w.hash(7)), &None);
+    assert_eq!(refused!(make(&w.owner, 4)), Error::NeedsApproval);
+    assert_eq!(refused!(w.drive.try_view(&w.hash(4), &w.owner)), Error::NotFound);
 }

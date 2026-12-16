@@ -70,7 +70,6 @@ pub enum Error {
     KeyEnded = 6,
     /// The key isn't allowed to do this.
     NotAllowed = 7,
-    TooManyKeys = 8,
 }
 
 #[contract]
@@ -97,11 +96,10 @@ impl AccountContract {
     }
 
     /// The owner can add any key. A device can only add an assistant key that ends before the device's own.
-    pub fn add_key(env: Env, id: BytesN<32>, key: Key) -> Result<(), Error> {
+    pub fn add_key(env: Env, id: BytesN<32>, key: Key) {
         env.current_contract_address().require_auth();
-        let keys = keys::add(&env, Self::keys(env.clone()), id, key)?;
+        let keys = keys::add(&env, Self::keys(env.clone()), id, key);
         env.storage().instance().set(&Data::Keys, &keys);
-        Ok(())
     }
 
     pub fn remove_key(env: Env, id: BytesN<32>) {

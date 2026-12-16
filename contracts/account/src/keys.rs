@@ -7,7 +7,8 @@ use soroban_sdk::{
 
 use crate::{Error, Home};
 
-const MAX_KEYS: u32 = 16;
+/// How many devices, and how many assistant jobs, can have a key at the same time.
+const MAX_OF_A_KIND: u32 = 8;
 
 /// Drive actions that always need the owner, however a key was set up.
 const OWNER_ONLY: [&str; 3] = ["offer_ownership", "accept_ownership", "guard"];
@@ -36,20 +37,32 @@ pub struct Limit {
     pub uses: u32,
 }
 
-pub fn add(env: &Env, keys: Map<BytesN<32>, Key>, id: BytesN<32>, key: Key) -> Result<Map<BytesN<32>, Key>, Error> {
+/// Adds a key and clears the ones that ended. When there are too many of its kind, the one that would end first makes
+/// room, so nobody is ever locked out by browsers they signed in on and forgot.
+pub fn add(env: &Env, keys: Map<BytesN<32>, Key>, id: BytesN<32>, key: Key) -> Map<BytesN<32>, Key> {
     let now = env.ledger().timestamp();
+    let is_device = |key: &Key| matches!(key.reach, Reach::Device);
     let mut kept = Map::new(env);
-    for (id, key) in keys.iter() {
-        let used_up = matches!(&key.reach, Reach::Assistant(limit) if limit.uses == 0);
-        if key.until > now && !used_up {
-            kept.set(id, key);
+    let mut alike = 0;
+    let mut ends_first: Option<(BytesN<32>, u64)> = None;
+    for (other_id, other) in keys.iter() {
+        let used_up = matches!(&other.reach, Reach::Assistant(limit) if limit.uses == 0);
+        if other.until <= now || used_up || other_id == id {
+            continue;
         }
+        if is_device(&other) == is_device(&key) {
+            alike += 1;
+            if ends_first.as_ref().is_none_or(|(_, until)| other.until < *until) {
+                ends_first = Some((other_id.clone(), other.until));
+            }
+        }
+        kept.set(other_id, other);
+    }
+    if let Some((first, _)) = ends_first.filter(|_| alike >= MAX_OF_A_KIND) {
+        kept.remove(first);
     }
     kept.set(id, key);
-    if kept.len() > MAX_KEYS {
-        return Err(Error::TooManyKeys);
-    }
-    Ok(kept)
+    kept
 }
 
 /// Checks every call a key signed for. Returns the key with its uses counted, if it has a limit.
@@ -89,12 +102,14 @@ fn adds_assistant(env: &Env, device: &Key, call: &ContractContext) -> bool {
     argument::<Key>(env, call, 1).is_some_and(|new| matches!(new.reach, Reach::Assistant(_)) && new.until <= device.until)
 }
 
-/// Every drive action takes the person first and the folder second.
+/// Every drive action takes the person first and the folder second. Moving takes the folder it goes into third.
 fn assistant_may(env: &Env, limit: &Limit, home: &Home, call: &ContractContext) -> bool {
+    let agreed = |at: u32| argument::<BytesN<32>>(env, call, at).is_some_and(|folder| limit.folders.contains(&folder));
     call.contract == home.drive
         && limit.actions.contains(&call.fn_name)
         && !OWNER_ONLY.iter().any(|name| call.fn_name == Symbol::new(env, name))
-        && argument::<BytesN<32>>(env, call, 1).is_some_and(|folder| limit.folders.contains(&folder))
+        && agreed(1)
+        && (call.fn_name != Symbol::new(env, "relocate") || agreed(2))
 }
 
 fn argument<T: TryFromVal<Env, soroban_sdk::Val>>(env: &Env, call: &ContractContext, at: u32) -> Option<T> {

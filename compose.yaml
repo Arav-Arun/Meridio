@@ -11,6 +11,7 @@ services:
       VITE_DEPLOYER: ${VITE_DEPLOYER:-}
       KEEPER_KEY: ${KEEPER_KEY:?Missing keeper key}
       PORT: "8788"
+      PUBLIC_URL: https://${API_HOST:?Set the public API hostname}
       DATA_DIR: /data
       IPFS_NETWORK: "off"
       IP_HEADER: X-Real-IP

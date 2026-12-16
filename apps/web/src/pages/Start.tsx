@@ -10,7 +10,7 @@ import type { Connected } from "../lib/wallets/index.ts";
 import { canUsePasskeys, createPasskey, findPasskey, hasPasskeyHere } from "../lib/wallets/passkey.ts";
 
 export function Start() {
-  const { me } = useApp();
+  const { me, waitingFor } = useApp();
   const [params] = useSearchParams();
   const next = params.get("next");
   if (me?.name) return <Redirect to={afterSignIn(next)} replace />;
@@ -21,7 +21,7 @@ export function Start() {
       </aside>
       <main className="mx-auto flex w-full max-w-[480px] flex-col justify-center px-6 py-10">
         <Link href="/" className="mb-9 w-fit"><Wordmark /></Link>
-        {me === undefined ? null : me ? <ChooseName /> : <SignIn next={next} />}
+        {me === undefined ? <div className="grid gap-5"><ErrorNote error={waitingFor} /><p role="status" className="flex items-center gap-2 text-sm text-muted"><LoaderCircle size={16} className="animate-spin" aria-hidden />Looking for your drive</p></div> : me ? <ChooseName /> : <SignIn next={next} />}
       </main>
     </div>
   );

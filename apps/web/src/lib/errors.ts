@@ -12,6 +12,8 @@ const PROBLEMS: Record<DriveErrorCode, Problem> = {
   "bad-request": { title: "That didn’t look right", detail: "Check what you typed and try again." },
   "slow-down": { title: "Too many requests", detail: "Wait a minute and try again." },
   "too-large": { title: "That file is too large", detail: "Files can be up to 256 MB." },
+  "storage-full": { title: "Meridio’s storage is full", detail: "Your file wasn’t saved. Everything already stored still works." },
+  "key-refused": { title: "Your account turned this key down", detail: "It has ended, or it may not do this. Sign out, then sign in again to get a new one." },
   refused: { title: "Stellar refused this", detail: "Your access may have changed. Reload the folder and try again." },
   stale: { title: "Something changed while you were looking", detail: "Check it again and retry." },
   "no-access": { title: "You can’t open this", detail: "It isn’t shared with you, or your access ended. Ask its owner." },
@@ -32,13 +34,14 @@ const REASONS: Record<number, Problem> = {
   6: { title: "This folder is shared with too many people", detail: "Put them in a team and share with the team instead." },
   7: { title: "Those dates don’t work", detail: "Access has to end in the future, and after it starts." },
   9: { title: "This isn’t for sale any more", detail: "Ask the seller." },
-  10: { title: "The price just changed", detail: "Reload the page to see the new one." },
+  10: { title: "The seller just changed the offer", detail: "Reload the page to see the new one." },
   11: { title: "This folder has extra protection", detail: "Only the owner can let people in." },
 };
 
 export function explain(error: unknown): Problem {
   if (error instanceof WalletProblem) return { title: "Your wallet needs attention", detail: error.message };
   if (isDriveError(error)) return (error.code === "refused" && REASONS[error.contractCode ?? 0]) || PROBLEMS[error.code] || PROBLEMS.unavailable;
+  if (error instanceof ContractRefused && error.byAccount) return PROBLEMS["key-refused"];
   if (error instanceof ContractRefused) return REASONS[error.code ?? 0] ?? PROBLEMS.refused;
   return { title: "Something went wrong", detail: error instanceof Error ? error.message : "Try again." };
 }

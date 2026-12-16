@@ -1,9 +1,17 @@
+import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { BlockMissing, type Blocks, type Bytes, sha256, toCid } from "@meridio/core";
 import { FsBlockstore } from "blockstore-fs";
 import { FsDatastore } from "datastore-fs";
 import { createHelia, createHeliaLight } from "helia";
 import { CID } from "multiformats/cid";
+
+/** Kept free, so that the index, and folders people already have, go on working when uploads can't. */
+const KEEP_FREE = 400 * 1024 ** 2;
+/** Folder documents are small. They may use part of what is kept free, because a move or a removal needs them too. */
+const SMALL = 64 * 1024;
+
+export class StorageFull extends Error {}
 
 export interface Storage extends Blocks {
   stop(): Promise<void>;
@@ -21,6 +29,8 @@ export async function startStorage(dataDir: string, onNetwork: boolean): Promise
   const cidOf = (hash: Bytes) => CID.parse(toCid(hash));
   return {
     async put(block) {
+      const { bavail, bsize } = await statfs(dataDir);
+      if (bavail * bsize < (block.length > SMALL ? KEEP_FREE : KEEP_FREE / 4)) throw new StorageFull("Not enough space left");
       const hash = await sha256(block);
       const cid = cidOf(hash);
       await helia.blockstore.put(cid, block);

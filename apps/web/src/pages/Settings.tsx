@@ -1,7 +1,7 @@
 import { formatAmount } from "@meridio/core";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
-import { CopyLink } from "../components/ShareDialog.tsx";
+import { CopyLink } from "../components/SendLink.tsx";
 import { Button, ErrorNote } from "../components/ui.tsx";
 import { drive, network, ownerSigner, useAction, useApp, useLoad } from "../lib/app.tsx";
 import { explorer, formatDate } from "../lib/format.ts";
@@ -53,7 +53,7 @@ function Devices({ account }: { account: string }) {
   return (
     <section aria-labelledby="devices" className="surface grid gap-4 rounded-xl p-5">
       <h2 id="devices" className="text-xl font-semibold">Device keys</h2>
-      <p className="text-sm text-muted">Revoke a device to stop it signing drive actions. Revocation cannot erase files or keys the device already saved.</p>
+      <p className="text-sm text-muted">Revoke a device to stop it signing drive actions. Revocation cannot erase files or keys the device already saved. Eight devices can be signed in at once. After that, a new one replaces the one that would end first.</p>
       {error ? <Button className="w-fit" onClick={changed}>Retry device list</Button> : data ? (
         <ul className="divide-y divide-line">
           {data.map(({ id, until, current }) => (

@@ -22,7 +22,7 @@ export interface Entry {
 
 export interface Hit {
   entry: Entry;
-  /** From 0 to about 1. */
+  /** From 0 to 2. */
   score: number;
   /** The words around the match, when it was inside the file. */
   quote?: string;
@@ -32,11 +32,34 @@ const STORE = "library";
 const MAX_TEXT = 20_000;
 const PIECE = 700;
 const MAX_PIECES = 6;
+const MAX_SENTENCES = 12;
+/** Part of every key. Raising it makes devices read everything again, after a change to how files are read. */
+const READING = 2;
 /** Measured with the model the web app uses: unrelated texts stay below the first number, and close ones pass the second. */
-const UNRELATED = 0.22;
-const SAME_SUBJECT = 0.62;
+const UNRELATED = 0.25;
+const SAME_SUBJECT = 0.7;
 const GOOD_ENOUGH = 0.25;
-const COMMON = new Set("a an the my our of for to in on at and or is are with from about all file files document documents folder folders doc docs show me find".split(" "));
+/** Words that say nothing about which file is meant, so a question is searched for what it's about. */
+const COMMON = new Set(
+  "a an the my our your his her their of for to in on at by and or is are was were be been am with from about all any it this that these those i we you he she they me us them what which who when where why how much many do does did have has had can could will would should file files document documents folder folders doc docs show find".split(" "),
+);
+/** Everyday words that stand for one another in questions about files. */
+const ALIKE = [
+  "owe due payable invoice bill",
+  "pay paid payment receipt received",
+  "landlord rent rental lease tenant",
+  "grade mark marksheet score result exam transcript",
+  "resume cv",
+  "flight ticket boarding airline",
+  "job offer employment internship",
+  "doctor medical health prescription hospital",
+  "insurance policy",
+  "electricity power",
+  "id identity passport licence license aadhaar",
+  "contract agreement",
+  "salary wage payslip stipend income",
+  "photo picture image",
+].map((group) => group.split(" "));
 
 type Kept = Record<string, { text: string; vectors: string[] }>;
 
@@ -96,7 +119,7 @@ export class Library {
     return bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as Kept) : {};
   }
 
-  /** Best first. Words count most, and meaning finds what was worded differently. */
+  /** Best first. Words find what was named, meaning finds what was worded differently, and files with both come first. */
   async search(query: string, among: Entry[] = this.entries): Promise<Hit[]> {
     const words = wordsOf(query).filter((word) => !COMMON.has(word));
     const wanted = words.length > 0 ? words : wordsOf(query);
@@ -109,7 +132,7 @@ export class Library {
         const likeness = meaning ? Math.max(0, ...entry.vectors.map((vector) => cosine(meaning, vector))) : 0;
         const byMeaning = Math.min(1, Math.max(0, (likeness - UNRELATED) / (SAME_SUBJECT - UNRELATED)));
         const quote = quoteOf(entry, wanted);
-        return { entry, score: Math.max(byWords, byMeaning) + 0.2 * Math.min(byWords, byMeaning), ...(quote && { quote }) };
+        return { entry, score: byWords + byMeaning, ...(quote && { quote }) };
       })
       .filter((hit) => hit.score >= GOOD_ENOUGH)
       .sort((a, b) => b.score - a.score);
@@ -119,21 +142,30 @@ export class Library {
 function toEntries({ folder, path, files }: Branch, home: string): Entry[] {
   const isHome = folder.id === home;
   const inside = isHome ? [] : [...path, folder.name];
-  const self: Entry[] = isHome || folder.kind !== "folder" ? [] : [{ key: `${folder.id}/${folder.name}`, folder, name: folder.name, path, text: "", vectors: [] }];
-  return [...self, ...files.map((file) => ({ key: `${folder.id}/${file.id}/${file.version}/${file.name}`, folder, file, name: file.name, path: inside, text: "", vectors: [] }))];
+  const self: Entry[] = isHome || folder.kind === "team" || folder.kind === "file" ? [] : [{ key: `${READING}/${folder.id}/${folder.name}`, folder, name: folder.name, path, text: "", vectors: [] }];
+  return [...self, ...files.map((file) => ({ key: `${READING}/${folder.id}/${file.id}/${file.version}/${file.name}`, folder, file, name: file.name, path: inside, text: "", vectors: [] }))];
 }
 
 function pieces({ name, path }: Entry, text: string): string[] {
   const title = [...path, name.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_-]+/g, " ")].join(", ");
   const parts = Array.from({ length: Math.min(MAX_PIECES, Math.ceil(text.length / PIECE)) }, (_, i) => `${title}. ${text.slice(i * PIECE, (i + 1) * PIECE)}`);
-  return [title, ...parts];
+  // A short sentence gets lost in the text around it, so the first ones are also compared by themselves.
+  const sentences = text.slice(0, PIECE * MAX_PIECES).split(/(?<=[.!?])\s+|\n+/).map((sentence) => sentence.trim()).filter(({ length }) => length >= 12 && length <= 200);
+  return [title, ...parts, ...sentences.slice(0, MAX_SENTENCES)];
 }
 
 /** Lower case, split at anything that isn't a letter or number, and without endings that only change the grammar. */
 const wordsOf = (text: string): string[] =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => (word.length > 4 ? word.replace(/(?:ies|s)$/, (end) => (end === "ies" ? "y" : "")) : word));
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) =>
+    word.length < 4 ? word : word.replace(/ies$/, "y").replace(/(x|ss|sh|ch)es$/, "$1").replace(/([^su])s$/, "$1").replace(/(.{3,}[^e])(?:ing|ed)$/, "$1"),
+  );
 
 function wordMatch(word: string, entry: Entry): number {
+  const alike = ALIKE.filter((group) => group.includes(word)).flat();
+  return Math.max(...[word, ...alike].map((each) => exactMatch(each, entry)));
+}
+
+function exactMatch(word: string, entry: Entry): number {
   const inName = best(word, wordsOf(entry.name));
   if (inName === 1) return 1;
   return Math.max(inName, 0.6 * best(word, wordsOf(entry.path.join(" "))), entry.text && wordsOf(entry.text).includes(word) ? 0.6 : 0);

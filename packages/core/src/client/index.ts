@@ -4,14 +4,16 @@
 import type { FolderKind } from "../document.ts";
 import type { Rule } from "../generated/drive.ts";
 import * as activity from "./activity.ts";
+import * as alone from "./alone.ts";
 import * as assistant from "./assistant.ts";
 import * as files from "./files.ts";
 import * as folders from "./folders.ts";
+import * as moving from "./moving.ts";
 import * as received from "./received.ts";
 import * as session from "./session.ts";
 import * as sharing from "./sharing.ts";
 import * as tree from "./tree.ts";
-import type { FileEntry, Folder, Member, OwnerKey, OwnerSigner, Person, Place, Receipt, Sale, ShareTerms } from "./types.ts";
+import type { FileEntry, Folder, Member, NewSale, OwnerKey, OwnerSigner, Person, Place, Receipt, ShareTerms } from "./types.ts";
 
 export class Drive {
   private readonly ctx: session.Context;
@@ -52,6 +54,9 @@ export class Drive {
     folders.createFolder(this.ctx, parent, folders.newRecord(name, kind), { follows });
   renameFolder = (id: string, name: string) => folders.rename(this.ctx, id, name);
   deleteFolder = (folder: Folder) => folders.removeFolder(this.ctx, folder);
+  moveFolder = (folder: Folder, to: string) => moving.moveFolder(this.ctx, folder, to);
+  /** What's in a folder that was shared, sold or offered by itself. */
+  openInside = (id: string) => folders.openInside(this.ctx, id);
 
   // Files
   upload = (folder: string, list: files.NewFile[], onProgress?: (file: number, done: number) => void) => files.upload(this.ctx, folder, list, onProgress);
@@ -60,16 +65,17 @@ export class Drive {
   restoreVersion = (file: FileEntry) => files.restoreVersion(this.ctx, file);
   renameFile = (file: FileEntry, name: string) => files.renameFile(this.ctx, file, name);
   deleteFiles = (folder: string, ids: string[]) => files.deleteFiles(this.ctx, folder, ids);
-  move = (from: string, to: string, ids: string[]) => files.move(this.ctx, from, to, ids);
-  planGroups = (from: string, wanted: { name: string; files: string[] }[]) => files.planGroups(this.ctx, from, wanted);
-  organize = (from: string, groups: files.Group[]) => files.organize(this.ctx, from, groups);
+  move = (from: string, to: string, ids: string[]) => moving.move(this.ctx, from, to, ids);
+  planGroups = (from: string, wanted: { name: string; files: string[] }[]) => moving.planGroups(this.ctx, from, wanted);
+  organize = (from: string, groups: moving.Group[]) => moving.organize(this.ctx, from, groups);
   checkCopy = (file: FileEntry, copy: Blob) => files.checkCopy(this.ctx, file, copy);
 
   // Sharing. A single file is shared through a folder that holds only that file.
   findPerson = (who: string) => sharing.findPerson(this.ctx, who);
-  share = async (place: Place, who: Person, terms: ShareTerms) => sharing.share(this.ctx, await this.shareable(place), who, terms);
+  share = (place: Place, who: Person, terms: ShareTerms) => sharing.share(this.ctx, place, who, terms);
   shareWithTeam = async (place: Place, team: string, terms: ShareTerms) => sharing.shareWithTeam(this.ctx, await this.shareable(place), team, terms);
-  shareByLink = async (place: Place, terms: ShareTerms) => sharing.shareByLink(this.ctx, await this.shareable(place), terms);
+  shareByLink = (place: Place, terms: ShareTerms) => sharing.shareByLink(this.ctx, place, terms);
+  request = (what: string, who: Person, until: number | null) => sharing.request(this.ctx, what, who, until);
   unshare = (id: string, members: Pick<Member, "id" | "kind">[]) => sharing.unshare(this.ctx, id, members);
   unshareEveryone = (id: string) => sharing.unshareEveryone(this.ctx, id);
   accessList = (id: string) => sharing.accessList(this.ctx, id);
@@ -81,7 +87,7 @@ export class Drive {
   setGuard = (key: OwnerSigner, id: string, on: boolean) => sharing.setGuard(this.ctx, key, id, on);
 
   // Selling and buying
-  sell = async (place: Place, sale: Sale) => {
+  sell = async (place: Place, sale: NewSale) => {
     const id = await this.shareable(place);
     await sharing.sell(this.ctx, id, sale);
     return id;
@@ -98,6 +104,8 @@ export class Drive {
 
   // The whole drive at once
   everything = () => tree.everything(this.ctx);
+  /** One folder and everything in it. */
+  inside = (id: string) => tree.walk(this.ctx, id);
   sharedThings = async (branches?: tree.Branch[]) => tree.sharedThings(this.ctx, branches ?? (await this.everything()));
 
   // Seeing and checking what happened
@@ -110,14 +118,17 @@ export class Drive {
     assistant.withAssistant(this.ctx, limit, (ctx) => work(new Drive(ctx)));
 
   /** The folder that stands for a place. Making one for a file gives nobody access. */
-  shareable = ({ folder, file }: Place): Promise<string> => (file ? files.aloneFolder(this.ctx, { folder, file }) : Promise.resolve(folder));
+  shareable = ({ folder, file }: Place): Promise<string> => (file ? alone.aloneFolder(this.ctx, { folder, file }) : Promise.resolve(folder));
+  /** The id `shareable` will give, known before it's made. */
+  shareableId = async ({ folder, file }: Place): Promise<string> => (file ? (await alone.standIn(this.ctx, { folder, file })).id : folder);
 }
 
 export type { ActivityRow, KeyRequest } from "./api.ts";
 export type { Activity, ActivityEntry } from "./activity.ts";
 export type { Limit } from "./assistant.ts";
 export { DriveError, isDriveError, type DriveErrorCode } from "./errors.ts";
-export type { Group, NewFile } from "./files.ts";
-export type { ForSale, OpenedLink, Received } from "./received.ts";
+export type { NewFile } from "./files.ts";
+export type { Group } from "./moving.ts";
+export type { ForSale, LinkFile, OpenedLink, Received } from "./received.ts";
 export type { Branch, SharedThing } from "./tree.ts";
 export * from "./types.ts";

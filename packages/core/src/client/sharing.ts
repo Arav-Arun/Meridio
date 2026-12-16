@@ -3,16 +3,17 @@ import { toCid } from "../blocks.ts";
 import { lockFor } from "../boxes.ts";
 import { driveInterface } from "../chain.ts";
 import { seal } from "../crypto.ts";
-import { type Action, type Approval, type Grant, Role, type Rule, type Sharing } from "../generated/drive.ts";
-import { approvalMessage, readEntry } from "../history.ts";
+import { type Action, type Grant, Role, type Rule, type Sharing } from "../generated/drive.ts";
+import { readEntry } from "../history.ts";
 import { guardKey, linkKeys } from "../identity.ts";
 import { isAddress, shortAddress } from "../names.ts";
 import { DriveError } from "./errors.ts";
-import { change, halfOf, lock, noteBytes, open, roleName, teamNoteKey, view } from "./folders.ts";
+import { activity } from "./activity.ts";
+import { ensureAlone } from "./alone.ts";
+import { addFolder, approve, change, halfOf, homeId, lock, newRecord, noteBytes, open, type Report, roleName, sharingOf, teamNoteKey, view } from "./folders.ts";
 import type { Context } from "./session.ts";
-import type { AccessList, Member, OwnerSigner, Person, RoleName, Sale, ShareTerms, Step } from "./types.ts";
-
-type Report = (step: Step) => void;
+import { walk } from "./tree.ts";
+import type { AccessList, FileEntry, Folder, Member, NewSale, OwnerSigner, Person, Place, RoleName, Sale, ShareTerms } from "./types.ts";
 
 const ROLES = { viewer: Role.Viewer, editor: Role.Editor, manager: Role.Manager } as const;
 
@@ -23,10 +24,23 @@ export async function findPerson(ctx: Context, who: string): Promise<Person> {
   return { account: profile.account, name: profile.name };
 }
 
-export async function share(ctx: Context, id: string, who: Person, terms: ShareTerms): Promise<void> {
+/** Locks a folder's key half for whoever is getting in. */
+type Lock = (note: Bytes) => Promise<Bytes>;
+
+export async function share(ctx: Context, place: Place, who: Person, terms: ShareTerms): Promise<void> {
   await ctx.receipts.run(`Share with ${who.name ?? shortAddress(who.account)}`, async (report) => {
-    const note = await lockFor(await ctx.boxKey(who.account), await noteFor(ctx, id));
-    await give(ctx, id, who.account, terms, note, report);
+    const boxes = await ctx.boxKey(who.account);
+    await letIn(ctx, place, who.account, terms, (note) => lockFor(boxes, note), report);
+  });
+}
+
+/** Asks somebody for something: a folder only the two can open, where they can add files until it's due. */
+export async function request(ctx: Context, what: string, who: Person, until: number | null): Promise<Folder> {
+  return ctx.receipts.run(`Ask ${who.name ?? shortAddress(who.account)} for ${what}`, async (report) => {
+    const child = newRecord(what, "request");
+    const note = await lockFor(await ctx.boxKey(who.account), noteBytes({ half: child.half, name: child.name, kind: child.kind }));
+    const guest = { who: who.account, grant: await grantFor(ctx, { role: "editor", until }, note, report) };
+    return addFolder(ctx, homeId(ctx), child, { guest, follows: false }, report);
   });
 }
 
@@ -48,21 +62,29 @@ export async function shareWithTeam(ctx: Context, id: string, team: string, term
 }
 
 /** A link is a person without an account. Its secret stays after the #, which browsers never send to a server. */
-export async function shareByLink(ctx: Context, id: string, terms: ShareTerms): Promise<string> {
+export async function shareByLink(ctx: Context, place: Place, terms: ShareTerms): Promise<string> {
   return ctx.receipts.run("Make a link", async (report) => {
     const secret = random(32);
     const keys = linkKeys(secret);
-    await give(ctx, id, keys.address, terms, await seal(keys.note, await noteFor(ctx, id)), report);
+    const id = await letIn(ctx, place, keys.address, terms, (note) => seal(keys.note, note), report);
     return `${id}.${toBase64Url(secret)}`;
   });
 }
 
-async function give(ctx: Context, id: string, who: string, terms: ShareTerms, sealed: Bytes, report: Report): Promise<void> {
-  const grant = await grantFor(ctx, terms, sealed, report);
+/** Lets somebody into a folder, or into a file through the folder that stands for it. Returns that folder's id. */
+async function letIn(ctx: Context, { folder, file }: Place, who: string, terms: ShareTerms, lock: Lock, report: Report): Promise<string> {
+  let id = folder;
+  if (file) {
+    const made = await ensureAlone(ctx, { folder, file }, report, async ({ half, name, kind }) => ({ who, grant: await grantFor(ctx, terms, await lock(noteBytes({ half, name, kind })), report) }));
+    if (made.letIn) return made.id;
+    id = made.id;
+  }
+  const grant = await grantFor(ctx, terms, await lock(await noteFor(ctx, id)), report);
   const approval = await approve(ctx, id, { tag: "Shared", values: [who, grant] });
   const args = driveInterface.args("share", { by: ctx.session.account, id: fromHex(id, 32), who, grant, approval });
   const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "share", args, says: "Share a folder." });
   report({ label: "Access recorded on Stellar", tx });
+  return id;
 }
 
 async function noteFor(ctx: Context, id: string): Promise<Bytes> {
@@ -72,16 +94,8 @@ async function noteFor(ctx: Context, id: string): Promise<Bytes> {
 
 async function grantFor(ctx: Context, { role, from, until }: ShareTerms, sealed: Bytes, report: Report): Promise<Grant> {
   const note = await ctx.blocks.put(sealed);
-  report({ label: "Key half locked for them and stored on IPFS", cid: toCid(note) });
+  report({ label: "Key half locked for them, then stored", cid: toCid(note) });
   return { role: ROLES[role], from: BigInt(from ?? 0), until: until === null ? null : BigInt(until), note };
-}
-
-/** The second, quantum-safe signature that guarded folders ask for. */
-async function approve(ctx: Context, id: string, action: Action): Promise<Approval | null> {
-  const { guard, folder } = await view(ctx, id);
-  if (!guard) return null;
-  const key = guardKey(ctx.session.identity);
-  return { key: key.public, signature: key.sign(await approvalMessage(folder.history, action)) };
 }
 
 export async function unshare(ctx: Context, id: string, members: Pick<Member, "id" | "kind">[]): Promise<void> {
@@ -95,10 +109,13 @@ export async function unshare(ctx: Context, id: string, members: Pick<Member, "i
 }
 
 export const unshareEveryone = (ctx: Context, id: string): Promise<void> =>
-  ctx.receipts.run("Remove everyone's access", (report) => lock(ctx, id, report));
+  ctx.receipts.run("Remove everyone's access", async (report) => {
+    await lock(ctx, id, report);
+    await closeToStrangers(ctx, id, report);
+  });
 
 export async function accessList(ctx: Context, id: string): Promise<AccessList> {
-  const [{ owner, folder }, sharing] = await Promise.all([view(ctx, id), ctx.chain.drive("sharing", { id: fromHex(id, 32) })]);
+  const [{ owner, folder }, sharing] = await Promise.all([view(ctx, id), sharingOf(ctx, id)]);
   const envelope = sharing.offer.length > 0 ? (await open(ctx, id)).envelope : undefined;
   const [offer] = sharing.offer;
   const above = folder.follows && folder.home.tag === "Inside" ? toHex(folder.home.values[0]) : null;
@@ -165,6 +182,7 @@ export async function setRule(ctx: Context, id: string, rule: Rule): Promise<voi
     const args = driveInterface.args("set_rule", { by: ctx.session.account, id: fromHex(id, 32), rule, approval });
     const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "set_rule", args, says: "Change who can open a folder." });
     report({ label: "Rule recorded on Stellar", tx });
+    if (rule.tag === "Closed") await closeToStrangers(ctx, id, report);
   });
 }
 
@@ -174,9 +192,37 @@ async function openToStrangers(ctx: Context, id: string, report: Report, listing
   await change(ctx, id, report, () => undefined, { open: forKeeper, ...(listing && { listing }) });
 }
 
-export async function sell(ctx: Context, id: string, { price, token, days, payees, listing }: Sale): Promise<void> {
+/**
+ * Takes the public listing off the folder's newest document once nothing is for sale. The keeper's copy of Half A goes
+ * too, unless a rule or somebody who paid still gets in with it.
+ */
+export async function closeToStrangers(ctx: Context, id: string, report: Report): Promise<void> {
+  const [{ envelope }, { rule, offer }] = await Promise.all([open(ctx, id), sharingOf(ctx, id)]);
+  if (offer.length > 0 || (!envelope.open && !envelope.listing)) return;
+  const needed = rule.tag !== "Closed" || (await hasBuyers(ctx, id));
+  if (needed && !envelope.listing) return;
+  await change(ctx, id, report, () => undefined, { listing: undefined, ...(!needed && { open: undefined }) });
+}
+
+/** Somebody who paid must never lose access because our server forgot them, so only a complete history can say no. */
+async function hasBuyers(ctx: Context, id: string): Promise<boolean> {
+  const { genuine } = await activity(ctx, id);
+  return !genuine || (await buyers(ctx, id)).some(({ state }) => state === "active");
+}
+
+/** Every file a buyer gets: those in the folder, and in the folders inside it that open to the same people. */
+async function filesForBuyers(ctx: Context, id: string): Promise<FileEntry[]> {
+  const branches = await walk(ctx, id);
+  const open = new Set([id]);
+  // A folder always comes after the one it's in.
+  for (const { folder } of branches) if (folder.follows && folder.parent && open.has(folder.parent)) open.add(folder.id);
+  return branches.filter(({ folder }) => open.has(folder.id)).flatMap(({ files }) => files);
+}
+
+export async function sell(ctx: Context, id: string, { price, token, days, payees, listing }: NewSale): Promise<void> {
   await ctx.receipts.run(`Sell ${listing.title}`, async (report) => {
-    await openToStrangers(ctx, id, report, listing);
+    const files = await filesForBuyers(ctx, id);
+    await openToStrangers(ctx, id, report, { ...listing, files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0) });
     const offer = { price, token, days, payees: payees.map(({ to, percent }) => ({ to, share: Math.round(percent * 100) })) };
     const approval = await approve(ctx, id, { tag: "OfferSet", values: [offer] });
     const args = driveInterface.args("sell", { by: ctx.session.account, id: fromHex(id, 32), offer, approval });
@@ -190,6 +236,7 @@ export async function stopSelling(ctx: Context, id: string): Promise<void> {
     const args = driveInterface.args("stop_selling", { by: ctx.session.account, id: fromHex(id, 32) });
     const tx = await ctx.send({ contract: ctx.chain.network.drive, method: "stop_selling", args, says: "Stop selling a folder." });
     report({ label: "Offer ended on Stellar", tx });
+    await closeToStrangers(ctx, id, report);
   });
 }
 

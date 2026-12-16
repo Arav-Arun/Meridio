@@ -105,6 +105,8 @@ fn extend(env: &Env, profile: &Profile) {
     let store = env.storage().persistent();
     store.extend_ttl(&Data::Name(profile.name.clone()), RENEW_BELOW, KEEP_FOR);
     store.extend_ttl(&Data::Profile(profile.account.clone()), RENEW_BELOW, KEEP_FOR);
+    // The directory itself is kept for as long as people use it.
+    env.storage().instance().extend_ttl(RENEW_BELOW, KEEP_FOR);
 }
 
 /// Look-alike names are how people get tricked into sharing with a stranger, so the alphabet is small.

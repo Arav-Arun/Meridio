@@ -23,10 +23,13 @@ function dosTime(d: Date) {
   };
 }
 
-/** Makes names unique and safe as paths inside the archive. */
-function safeName(raw: string, seen: Set<string>): string {
-  const base = raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_").trim() || "file";
-  const dot = base.lastIndexOf(".");
+/** One name that can't climb out of its folder or break a file system. */
+const safe = (raw: string): string => raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_").trim() || "file";
+
+/** Makes paths unique and safe inside the archive. */
+function safePath({ name: raw, path = [] }: ZipFile, seen: Set<string>): string {
+  const base = [...path, raw].map(safe).join("/");
+  const dot = base.lastIndexOf(".") > base.lastIndexOf("/") + 1 ? base.lastIndexOf(".") : -1;
   let name = base;
   for (let i = 1; seen.has(name.toLowerCase()); i++) {
     name = dot > 0 ? `${base.slice(0, dot)} (${i})${base.slice(dot)}` : `${base} (${i})`;
@@ -35,7 +38,7 @@ function safeName(raw: string, seen: Set<string>): string {
   return name;
 }
 
-type ZipFile = { name: string; chunks: AsyncIterable<Uint8Array> };
+type ZipFile = { name: string; path?: string[]; chunks: AsyncIterable<Uint8Array> };
 type Sink = (data: Uint8Array) => Promise<void>;
 
 /** Write the central directory last so neither a file nor its checksum needs to be buffered. */
@@ -46,7 +49,7 @@ async function writeZip(files: AsyncIterable<ZipFile>, write: Sink, when = new D
   const central: Uint8Array[] = [];
   let offset = 0;
   for await (const file of files) {
-    const name = enc.encode(safeName(file.name, seen));
+    const name = enc.encode(safePath(file, seen));
     if (name.length > 65535 || seen.size >= 65535) throw new Error("Too many entries or a file name is too long for ZIP.");
     let crc = 0;
     let size = 0;

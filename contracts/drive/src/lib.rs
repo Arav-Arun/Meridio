@@ -16,7 +16,7 @@ pub use types::*;
 
 use access::MAX_DEPTH;
 use history::record;
-use store::{Data, NextOwner, Pass};
+use store::{Data, Guard, Listed, NextOwner, Pass};
 
 const MAX_PEOPLE: u32 = 60;
 const MAX_TEAMS: u32 = 8;
@@ -32,30 +32,20 @@ impl DriveContract {
     /// In a folder somebody shared, an editor can add folders too. They belong to the folder's owner.
     pub fn create(env: Env, by: Address, id: Id, home: Home, follows: bool, content: BytesN<32>) -> Result<(), Error> {
         by.require_auth();
-        if store::folder(&env, &id).is_ok() {
-            return Err(Error::Exists);
-        }
-        match &home {
-            Home::Top(owner, _) => allow(*owner == by)?,
-            Home::Inside(above) => {
-                let parent = store::folder(&env, above)?;
-                let role = access::given(&env, above, &parent, &by)?.role;
-                allow(role >= if follows { Role::Editor } else { Role::Owner })?;
-                if access::depth(&env, &parent)? + 1 >= MAX_DEPTH {
-                    return Err(Error::TooDeep);
-                }
-            }
-        }
-        let history = BytesN::from_array(&env, &[0; 32]);
-        let action = Action::Created(home.clone(), follows, content.clone());
-        let mut folder = Folder { home, follows, content, version: 1, turn: 0, entries: 0, history };
-        record(&env, &id, &mut folder, by, action);
-        store::set(&env, Data::Folder(id), &folder);
-        Ok(())
+        make(&env, by, id, home, follows, content)
+    }
+
+    /// Makes a folder and lets the first person in, in one step. A folder with a guard needs its approval, which
+    /// covers the folder's history, so there the two steps stay apart.
+    pub fn create_shared(env: Env, by: Address, id: Id, home: Home, follows: bool, content: BytesN<32>, who: Address, grant: Grant) -> Result<(), Error> {
+        by.require_auth();
+        make(&env, by.clone(), id.clone(), home, follows, content)?;
+        invite(&env, by, id, who, grant, None)
     }
 
     /// Replaces the folder's document. `version` is the one the change was based on, so nobody overwrites anybody.
     pub fn commit(env: Env, by: Address, id: Id, version: u32, content: BytesN<32>) -> Result<(), Error> {
+        by.require_auth();
         change(&env, by, id, Role::Editor, |folder| {
             if folder.version != version {
                 return Err(Error::Stale);
@@ -66,22 +56,31 @@ impl DriveContract {
         })
     }
 
-    pub fn share(env: Env, by: Address, id: Id, who: Address, grant: Grant, approval: Option<Approval>) -> Result<(), Error> {
-        widen(&env, by, id.clone(), Role::Manager, approval, Action::Shared(who.clone(), grant.clone()), |folder, role| {
-            check_grant(&env, &grant, role)?;
-            let mut people = store::people(&env, &id);
-            if let Some(before) = people.get(who.clone()) {
-                replace(folder, &before, role)?;
+    /// Puts a folder inside another one of the same owner. It keeps its own people, and takes the rest from there. The
+    /// key changes, because people who could open the folder it was in can't follow it.
+    pub fn relocate(env: Env, by: Address, id: Id, to: Id, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
+        let who = by.clone();
+        widen(&env, by, id.clone(), Role::Owner, approval, Action::Moved(to.clone()), |folder, _| {
+            let above = store::folder(&env, &to)?;
+            allow(access::owner(&env, &above)? == who && !access::is_under(&env, &to, &id)?)?;
+            if access::depth(&env, &above)? + 1 >= MAX_DEPTH {
+                return Err(Error::TooDeep);
             }
-            people.set(who, grant);
-            limit(people.len(), MAX_PEOPLE)?;
-            store::set(&env, Data::People(id), &people);
+            folder.home = Home::Inside(to);
+            folder.turn += 1;
             Ok(())
         })
     }
 
+    pub fn share(env: Env, by: Address, id: Id, who: Address, grant: Grant, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
+        invite(&env, by, id, who, grant, approval)
+    }
+
     /// A team is a folder whose people are its members.
     pub fn share_team(env: Env, by: Address, id: Id, team: Id, grant: Grant, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
         widen(&env, by, id.clone(), Role::Manager, approval, Action::SharedWithTeam(team.clone(), grant.clone()), |folder, role| {
             store::folder(&env, &team)?;
             check_grant(&env, &grant, role)?;
@@ -98,6 +97,7 @@ impl DriveContract {
 
     /// Ends access and changes the folder's key. People can always remove themselves.
     pub fn revoke(env: Env, by: Address, id: Id, people: Vec<Address>, teams: Vec<Id>) -> Result<(), Error> {
+        by.require_auth();
         let leaving = teams.is_empty() && people.len() == 1 && people.contains(&by);
         let needs = if leaving { Role::Viewer } else { Role::Manager };
         let who = by.clone();
@@ -124,6 +124,7 @@ impl DriveContract {
 
     /// Removes everyone and ends every rule and offer. What people paid for stays theirs until it runs out.
     pub fn lock(env: Env, by: Address, id: Id) -> Result<(), Error> {
+        by.require_auth();
         change(&env, by, id.clone(), Role::Owner, |folder| {
             for key in [Data::People, Data::Teams, Data::Rule, Data::Offer, Data::NextOwner] {
                 store::remove(&env, key(id.clone()));
@@ -134,6 +135,7 @@ impl DriveContract {
     }
 
     pub fn set_rule(env: Env, by: Address, id: Id, rule: Rule, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
         widen(&env, by, id.clone(), Role::Owner, approval, Action::RuleSet(rule.clone()), |folder, _| {
             folder.turn += 1;
             store::set(&env, Data::Rule(id), &rule);
@@ -142,17 +144,20 @@ impl DriveContract {
     }
 
     pub fn sell(env: Env, by: Address, id: Id, offer: Offer, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
+        let who = by.clone();
         widen(&env, by, id.clone(), Role::Owner, approval, Action::OfferSet(offer.clone()), |_, _| {
             let shares = offer.payees.iter().try_fold(0u32, |sum, payee| sum.checked_add(payee.share));
             if offer.price <= 0 || offer.payees.len() > MAX_PAYEES || shares != Some(ALL_SHARES) {
                 return Err(Error::BadOffer);
             }
-            store::set(&env, Data::Offer(id), &offer);
+            store::set(&env, Data::Offer(id), &Listed { offer, by: who });
             Ok(())
         })
     }
 
     pub fn stop_selling(env: Env, by: Address, id: Id) -> Result<(), Error> {
+        by.require_auth();
         change(&env, by, id.clone(), Role::Owner, |_| {
             store::remove(&env, Data::Offer(id));
             Ok(Action::OfferEnded)
@@ -160,46 +165,29 @@ impl DriveContract {
     }
 
     /// Pays every payee and lets the buyer in, in one step. Buying again before the end adds to the time left.
-    pub fn buy(env: Env, by: Address, id: Id, price: i128) -> Result<(), Error> {
+    /// The buyer names the price and the days they agreed to, so a seller can't change either at the last moment.
+    pub fn buy(env: Env, by: Address, id: Id, price: i128, days: u32) -> Result<(), Error> {
         by.require_auth();
-        let mut folder = store::folder(&env, &id)?;
-        let offer = store::offer(&env, &id).ok_or(Error::NotForSale)?;
-        if offer.price != price {
-            return Err(Error::WrongPrice);
-        }
-        let token = token::Client::new(&env, &offer.token);
-        let mut left = price;
-        for (i, payee) in offer.payees.iter().enumerate() {
-            // Rounding leaves a few units over. They go to the last payee, so the buyer pays the exact price.
-            let last = i as u32 + 1 == offer.payees.len();
-            let part = if last { left } else { share_of(price, payee.share)? };
-            left -= part;
-            if part > 0 {
-                token.transfer(&by, &payee.to, &part);
-            }
-        }
+        purchase(&env, by, id, price, days)
+    }
 
-        let key = Data::Pass(id.clone(), by.clone());
-        let now = env.ledger().timestamp();
-        let before: Option<Pass> = store::get(&env, key.clone());
-        let until = match before {
-            Some(Pass { until: None }) => None,
-            _ if offer.days == 0 => None,
-            Some(Pass { until: Some(until) }) => Some(until.max(now) + u64::from(offer.days) * DAY),
-            None => Some(now + u64::from(offer.days) * DAY),
-        };
-        store::set(&env, key, &Pass { until });
-        let sold_until = store::sold_until(&env, &id).max(until.unwrap_or(0));
-        store::set(&env, Data::SoldUntil(id.clone()), &sold_until);
-        record(&env, &id, &mut folder, by, Action::Bought(price, until));
-        store::set(&env, Data::Folder(id), &folder);
-        Ok(())
+    /// The same for a program that pays over x402. There, a buyer signs the payment itself and nothing around it, so
+    /// anyone may bring that payment here. The token still asks for the buyer's signature, and it only fits this price
+    /// and this seller. Without it nothing is paid, and nobody gets in.
+    pub fn buy_x402(env: Env, by: Address, id: Id, price: i128, days: u32) -> Result<(), Error> {
+        // This contract never needs a signature to move its own money, so it can't be the buyer.
+        if by == env.current_contract_address() {
+            return Err(Error::NotAllowed);
+        }
+        purchase(&env, by, id, price, days)
     }
 
     /// The other person has to accept. `note` is the IPFS address of the folder's key half, sealed for them.
     pub fn offer_ownership(env: Env, by: Address, id: Id, to: Address, note: BytesN<32>, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
+        let who = by.clone();
         widen(&env, by, id.clone(), Role::Owner, approval, Action::OwnershipOffered(to.clone(), note.clone()), |_, _| {
-            store::set(&env, Data::NextOwner(id), &NextOwner { account: to, note });
+            store::set(&env, Data::NextOwner(id), &NextOwner { account: to, note, by: who });
             Ok(())
         })
     }
@@ -208,10 +196,10 @@ impl DriveContract {
     pub fn accept_ownership(env: Env, by: Address, id: Id) -> Result<(), Error> {
         by.require_auth();
         let mut folder = store::folder(&env, &id)?;
-        let next: NextOwner = store::get(&env, Data::NextOwner(id.clone())).ok_or(Error::NotFound)?;
+        let next = store::next_owner(&env, &id, &access::owner(&env, &folder)?).ok_or(Error::NotFound)?;
         allow(next.account == by)?;
         store::remove(&env, Data::NextOwner(id.clone()));
-        // An offer would keep paying the old owner, and a guard would keep asking for the old owner's signature.
+        // The old owner's offers and guards stop counting by themselves, here and in every folder inside.
         store::remove(&env, Data::Offer(id.clone()));
         store::remove(&env, Data::Guard(id.clone()));
         let mut people = store::people(&env, &id);
@@ -227,10 +215,12 @@ impl DriveContract {
 
     /// From now on, letting anyone in also needs a signature from this ML-DSA key, named by its fingerprint.
     pub fn guard(env: Env, by: Address, id: Id, key: Option<BytesN<32>>, approval: Option<Approval>) -> Result<(), Error> {
+        by.require_auth();
+        let who = by.clone();
         let action = key.clone().map_or(Action::Unguarded, Action::Guarded);
         widen(&env, by, id.clone(), Role::Owner, approval, action, |_, _| {
             match key {
-                Some(key) => store::set(&env, Data::Guard(id), &key),
+                Some(key) => store::set(&env, Data::Guard(id), &Guard { key, by: who }),
                 None => store::remove(&env, Data::Guard(id)),
             }
             Ok(())
@@ -260,15 +250,15 @@ impl DriveContract {
     }
 
     /// Who this folder itself is shared with, not counting folders above it.
-    pub fn sharing(env: Env, id: Id) -> Sharing {
-        let next: Option<NextOwner> = store::get(&env, Data::NextOwner(id.clone()));
-        Sharing {
+    pub fn sharing(env: Env, id: Id) -> Result<Sharing, Error> {
+        let owner = access::owner(&env, &store::folder(&env, &id)?)?;
+        Ok(Sharing {
             people: store::people(&env, &id),
             teams: store::teams(&env, &id),
             rule: store::rule(&env, &id),
-            offer: Vec::from_iter(&env, store::offer(&env, &id)),
-            next_owner: next.map(|next| next.account),
-        }
+            offer: Vec::from_iter(&env, store::offer(&env, &id, &owner)),
+            next_owner: store::next_owner(&env, &id, &owner).map(|next| next.account),
+        })
     }
 
     pub fn renew(env: Env, id: Id) -> Result<(), Error> {
@@ -278,7 +268,81 @@ impl DriveContract {
     }
 }
 
-/// Runs a change by somebody with at least this role, and adds it to the folder's history.
+/// Moves the money, then writes down until when the buyer gets in.
+fn purchase(env: &Env, by: Address, id: Id, price: i128, days: u32) -> Result<(), Error> {
+    let mut folder = store::folder(env, &id)?;
+    let offer = store::offer(env, &id, &access::owner(env, &folder)?).ok_or(Error::NotForSale)?;
+    if offer.price != price || offer.days != days {
+        return Err(Error::OfferChanged);
+    }
+    let token = token::Client::new(env, &offer.token);
+    let mut left = price;
+    for (i, payee) in offer.payees.iter().enumerate() {
+        // Rounding leaves a few units over. They go to the last payee, so the buyer pays the exact price.
+        let last = i as u32 + 1 == offer.payees.len();
+        let part = if last { left } else { share_of(price, payee.share)? };
+        left -= part;
+        if part > 0 {
+            token.transfer(&by, &payee.to, &part);
+        }
+    }
+
+    let key = Data::Pass(id.clone(), by.clone());
+    let now = env.ledger().timestamp();
+    let before: Option<Pass> = store::get(env, key.clone());
+    let until = match before {
+        Some(Pass { until: None }) => None,
+        _ if offer.days == 0 => None,
+        Some(Pass { until: Some(until) }) => Some(until.max(now) + u64::from(offer.days) * DAY),
+        None => Some(now + u64::from(offer.days) * DAY),
+    };
+    store::set(env, key, &Pass { until });
+    let sold_until = store::sold_until(env, &id).max(until.unwrap_or(0));
+    store::set(env, Data::SoldUntil(id.clone()), &sold_until);
+    record(env, &id, &mut folder, by, Action::Bought(price, until));
+    store::set(env, Data::Folder(id), &folder);
+    Ok(())
+}
+
+fn make(env: &Env, by: Address, id: Id, home: Home, follows: bool, content: BytesN<32>) -> Result<(), Error> {
+    if store::folder(env, &id).is_ok() {
+        return Err(Error::Exists);
+    }
+    match &home {
+        Home::Top(owner, _) => allow(*owner == by)?,
+        Home::Inside(above) => {
+            let parent = store::folder(env, above)?;
+            let role = access::given(env, above, &parent, &by)?.role;
+            allow(role >= if follows { Role::Editor } else { Role::Owner })?;
+            if access::depth(env, &parent)? + 1 >= MAX_DEPTH {
+                return Err(Error::TooDeep);
+            }
+        }
+    }
+    let history = BytesN::from_array(env, &[0; 32]);
+    let action = Action::Created(home.clone(), follows, content.clone());
+    let mut folder = Folder { home, follows, content, version: 1, turn: 0, entries: 0, history };
+    record(env, &id, &mut folder, by, action);
+    store::set(env, Data::Folder(id), &folder);
+    Ok(())
+}
+
+fn invite(env: &Env, by: Address, id: Id, who: Address, grant: Grant, approval: Option<Approval>) -> Result<(), Error> {
+    widen(env, by, id.clone(), Role::Manager, approval, Action::Shared(who.clone(), grant.clone()), |folder, role| {
+        check_grant(env, &grant, role)?;
+        let mut people = store::people(env, &id);
+        if let Some(before) = people.get(who.clone()) {
+            replace(folder, &before, role)?;
+        }
+        people.set(who, grant);
+        limit(people.len(), MAX_PEOPLE)?;
+        store::set(env, Data::People(id), &people);
+        Ok(())
+    })
+}
+
+/// Runs a change by somebody with at least this role, and adds it to the folder's history. Whoever calls this has
+/// already checked that `by` agreed.
 fn change(
     env: &Env,
     by: Address,
@@ -286,7 +350,6 @@ fn change(
     needs: Role,
     apply: impl FnOnce(&mut Folder) -> Result<Action, Error>,
 ) -> Result<(), Error> {
-    by.require_auth();
     let mut folder = store::folder(env, &id)?;
     allow(access::given(env, &id, &folder, &by)?.role >= needs)?;
     let action = apply(&mut folder)?;

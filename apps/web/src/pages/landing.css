@@ -123,6 +123,71 @@
   padding: clamp(24px, 2.4vw, 34px);
 }
 .landing-info { align-items: start; grid-template-columns: .8fr 1.2fr; }
+.landing-beside { position: sticky; top: 48px; }
+.landing-use {
+  --stub: 104px;
+  display: grid;
+  grid-template-columns: var(--stub) 1fr;
+}
+.landing-use > div { padding: 20px 22px 22px 20px; }
+.landing-use h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.landing-stub {
+  align-self: center;
+  padding-inline: 8px;
+  text-align: center;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: var(--color-stamp);
+}
+.landing-say {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  margin-block: 8px 10px;
+  font-weight: 550;
+  color: var(--color-action);
+}
+.landing-say svg { flex-shrink: 0; transform: translateY(2px); }
+.landing-gallery {
+  padding: clamp(52px, 6.5vw, 92px) var(--inset);
+  background: #f8f7fc;
+}
+.landing-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 28px;
+}
+.landing-gallery figure {
+  margin: 0;
+  background: white;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+}
+.landing-gallery a {
+  display: block;
+  overflow: hidden;
+  border-radius: 13px 13px 0 0;
+  background: #eae5f4;
+}
+.landing-gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+}
+.landing-gallery a:hover { box-shadow: inset 0 0 0 2px var(--color-action); }
+.landing-gallery figcaption {
+  border-top: 1px solid var(--color-line);
+  padding: 13px 16px;
+  font-size: .9375rem;
+  font-weight: 550;
+}
 .landing-close {
   padding: clamp(60px, 7.5vw, 104px) 20px;
   text-align: center;
@@ -138,9 +203,13 @@
   .landing-row, .landing-feature.reverse, .landing-tech .landing-row { grid-template-columns: minmax(0, 1fr); }
   .landing-feature.reverse .landing-example { order: 0; }
   .landing-copy { max-width: none; }
+  .landing-beside { position: static; }
 }
 @media (max-width: 560px) {
+  .landing-gallery-grid { grid-template-columns: minmax(0, 1fr); }
   .tech-grid { grid-template-columns: 1fr; }
+  .landing-use { --stub: 82px; }
+  .landing-use > div { padding: 16px; }
   .tech-grid article p:first-of-type { margin-top: 14px; }
   .landing-options button { font-size: .8125rem; padding-inline: 8px; }
   .landing-example { font-size: .9375rem; }

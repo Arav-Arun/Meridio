@@ -49,6 +49,8 @@ export interface Folder {
   owner: string;
   version: number;
   guarded: boolean;
+  /** Whether the people of the folder above can open it too. */
+  follows: boolean;
 }
 
 export interface FileEntry {
@@ -91,6 +93,9 @@ export interface Sale {
   payees: { to: string; percent: number }[];
   listing: Listing;
 }
+
+/** What a seller fills in. The number of files is counted from what's really there. */
+export type NewSale = Omit<Sale, "listing"> & { listing: Pick<Listing, "title" | "about"> };
 
 export interface AccessList {
   owner: Person;

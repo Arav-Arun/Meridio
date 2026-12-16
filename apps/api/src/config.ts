@@ -9,8 +9,12 @@ function required(name: string): string {
   return value;
 }
 
+const port = Number(env.PORT ?? 8788);
+
 export const config = {
-  port: Number(env.PORT ?? 8788),
+  port,
+  /** Where the outside world reaches this server. Programs that buy a file are sent here for it. */
+  publicUrl: env.PUBLIC_URL ?? `http://localhost:${port}`,
   dataDir: resolve(env.DATA_DIR ?? ".data"),
   network: { ...testnet, deployer: env.VITE_DEPLOYER || testnet.deployer, rpcUrl: env.STELLAR_RPC_URL ?? testnet.rpcUrl },
   /** Accounts that pay network fees. Each can have one transaction in flight, so several work side by side. */

@@ -4,8 +4,11 @@ export type DriveErrorCode =
   | "bad-request"
   | "slow-down"
   | "too-large"
+  | "storage-full"
   /** A contract said no. `contractCode` holds its own number. */
   | "refused"
+  /** The account turned down the key that signed: it ended, was removed, or may not do this. */
+  | "key-refused"
   | "stale"
   | "no-access"
   | "not-found"

@@ -1,5 +1,5 @@
 import { type Confirm, type Done, type Entry, type Hit, type Intent, type Plan, prepare, understand } from "@meridio/assistant";
-import type { Branch, FileEntry } from "@meridio/core";
+import { type Branch, type FileEntry, formatAmount } from "@meridio/core";
 import { Check, LoaderCircle, Mic, Search, ShieldCheck, Square } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -7,18 +7,18 @@ import { drive, ownerSigner, useAction, useApp } from "../lib/app.tsx";
 import { useLibrary, library } from "../lib/assistant/library.ts";
 import { record, type Recording } from "../lib/assistant/microphone.ts";
 import { transcribe } from "../lib/assistant/models.ts";
-import { cx, formatUntil } from "../lib/format.ts";
+import { cx, formatUntil, tokenName } from "../lib/format.ts";
 import { ROLE } from "../lib/words.ts";
 import { FilePreview } from "./FilePreview.tsx";
 import { FileIcon, KindIcon } from "./rows.tsx";
 import { shopLink } from "./SellDialog.tsx";
-import { CopyLink } from "./ShareDialog.tsx";
+import { SendLink } from "./SendLink.tsx";
 import { Button, ErrorNote } from "./ui.tsx";
 import { VersionsDialog } from "./VersionsDialog.tsx";
 
 /** Things worth asking about this person's own files. The ones that end in a space wait for a name. */
 function suggestions(branches: Branch[], here: string): string[] {
-  const mine = branches.filter(({ folder }) => folder.role === "owner" && folder.kind === "folder");
+  const mine = branches.filter(({ folder }) => folder.role === "owner" && folder.kind !== "team");
   const [newest] = mine.flatMap(({ files }) => files).sort((a, b) => b.at - a.at);
   const [folder] = mine.filter(({ folder: { id } }) => id !== drive.home);
   const open = mine.find(({ folder: { id } }) => id === here);
@@ -28,6 +28,8 @@ function suggestions(branches: Branch[], here: string): string[] {
     ...(open && open.files.length > 2 ? ["Sort this folder by type"] : []),
     "Who has access to my files?",
     "Create a folder called ",
+    "Ask ",
+    "What can you do?",
   ];
 }
 
@@ -135,13 +137,13 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
         {!stage && text && (hits.length > 0 ? <Hits hits={hits} onOpen={openEntry} /> : !busy && <p className="px-1 text-sm text-muted">Press Enter to ask Meridio.</p>)}
         {stage && "plan" in stage && (
           <PlanView plan={stage.plan} busy={busy} onOpen={openEntry} onFile={setFile}
-            onAnswer={(intent) => void run(() => plan([intent, ...stage.next]))} onAgree={(confirm, chosen) => agree(confirm, chosen, stage.next)} onCancel={() => setStage(undefined)} />
+            onAnswer={(intent) => void run(() => plan([intent, ...stage.next]))} onAsk={ask} onAgree={(confirm, chosen) => agree(confirm, chosen, stage.next)} onCancel={() => setStage(undefined)} />
         )}
         {stage && "done" in stage && (
           <div className="flex flex-col gap-3">
             <p className="flex items-center gap-2 font-medium"><Check size={18} className="shrink-0 text-private" aria-hidden />{stage.done.text}</p>
-            {stage.done.link && <CopyLink url={`${location.origin}/l#${stage.done.link}`} />}
-            {stage.done.sale && <CopyLink url={shopLink(stage.done.sale)} />}
+            {stage.done.link && <SendLink url={`${location.origin}/l#${stage.done.link}`} title="A file for you" />}
+            {stage.done.sale && <SendLink url={shopLink(stage.done.sale)} title="For sale on Meridio" />}
           </div>
         )}
       </div>
@@ -178,25 +180,36 @@ interface PlanProps {
   onOpen: (entry: Entry) => void;
   onFile: (dialog: ReactNode) => void;
   onAnswer: (intent: Intent) => void;
+  onAsk: (words: string) => void;
   onAgree: (plan: Confirm, chosen: string[]) => void;
   onCancel: () => void;
 }
 
-function PlanView({ plan, busy, onOpen, onFile, onAnswer, onAgree, onCancel }: PlanProps) {
+function PlanView({ plan, busy, onOpen, onFile, onAnswer, onAsk, onAgree, onCancel }: PlanProps) {
   switch (plan.kind) {
     case "found":
       return plan.hits.length > 0 ? <Hits hits={plan.hits} onOpen={onOpen} /> : <p className="px-1 text-sm text-muted">Nothing in your drive matches that.</p>;
     case "nothing":
       return <p className="px-1 text-[15px]">{plan.text}</p>;
+    case "examples":
+      return (
+        <div className="flex flex-col gap-1">
+          <p className="px-3 pb-1 text-[15px]">{plan.text}</p>
+          {plan.examples.map((example) => <button key={example} type="button" onClick={() => onAsk(example)} className="rounded-lg px-3 py-2.5 text-left text-[15px] hover:bg-action-soft">{example}</button>)}
+        </div>
+      );
     case "check":
       return <CheckView file={plan.file} onFile={onFile} />;
     case "access":
       return (
         <ul className="flex flex-col divide-y divide-line">
-          {plan.things.map(({ id, name, access: { members } }) => (
+          {plan.things.map(({ id, name, access: { members, sale, rule, nextOwner } }) => (
             <li key={id} className="flex flex-col gap-1 py-3 first:pt-0">
               <strong className="font-semibold">{name}</strong>
-              {members.map((member) => <span key={member.id} className="text-sm text-muted">{member.label}. {ROLE[member.role]}. {formatUntil(member.until)}</span>)}
+              {members.map((member) => <span key={member.id} className="text-sm text-muted">{member.label}. {member.kind === "buyer" ? "Paid for it" : ROLE[member.role]}. {formatUntil(member.until)}</span>)}
+              {sale && <span className="text-sm text-muted">Anyone who pays {formatAmount(sale.price)} {tokenName(sale.token)}</span>}
+              {rule.tag !== "Closed" && <span className="text-sm text-muted">Anyone a public rule lets in</span>}
+              {nextOwner && <span className="text-sm text-muted">Offered to {nextOwner.name ?? "somebody"}, as its next owner</span>}
             </li>
           ))}
         </ul>
@@ -223,10 +236,12 @@ function Question({ plan, onAnswer }: { plan: Extract<Plan, { kind: "ask" }>; on
     <form className="flex flex-col gap-3" onSubmit={(event) => (event.preventDefault(), typed.trim() && onAnswer(plan.answer(typed.trim().toLowerCase())))}>
       <p className="font-medium">{plan.question}</p>
       <div className="flex flex-wrap gap-2">{plan.choices.map((choice) => <Button key={choice} onClick={() => onAnswer(plan.answer(choice))}>{choice}</Button>)}</div>
-      <div className="flex gap-2">
-        <input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Their Meridio name" placeholder="Their Meridio name" autoCapitalize="none" className="min-w-0 flex-1 rounded-[10px] border border-line px-3.5 py-2 text-sm" />
-        <Button type="submit" variant="primary" disabled={!typed.trim()}>Continue</Button>
-      </div>
+      {plan.typed && (
+        <div className="flex gap-2">
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={plan.question} placeholder={plan.typed} autoCapitalize="none" className="min-w-0 flex-1 rounded-[10px] border border-line px-3.5 py-2 text-sm" />
+          <Button type="submit" variant="primary" disabled={!typed.trim()}>Continue</Button>
+        </div>
+      )}
     </form>
   );
 }

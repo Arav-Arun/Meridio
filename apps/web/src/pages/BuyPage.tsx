@@ -1,8 +1,9 @@
 import { formatAmount } from "@meridio/core";
-import { Check } from "lucide-react";
+import { Bot, Check } from "lucide-react";
 import { Link } from "wouter";
+import { CopyLink } from "../components/SendLink.tsx";
 import { buttonClass, Button, ErrorNote, Skeleton, Wordmark } from "../components/ui.tsx";
-import { drive, ownerSigner, useAction, useApp, useLoad } from "../lib/app.tsx";
+import { agentLink, drive, ownerSigner, useAction, useApp, useLoad } from "../lib/app.tsx";
 import { formatBytes, tokenName } from "../lib/format.ts";
 
 /** A shop page for one folder or file. Anyone can look. Buying needs an account. */
@@ -14,7 +15,7 @@ export function BuyPage({ params: { id } }: { params: { id: string } }) {
   if (error) return <Frame><ErrorNote error={error} /><Button onClick={changed}>Try again</Button></Frame>;
   if (!data) return <Frame><Skeleton rows={4} /></Frame>;
 
-  const { listing, price, token, days, seller, mine } = data;
+  const { listing, price, token, days, seller, forAgents, mine } = data;
   const short = balance !== undefined && balance < price;
   return (
     <Frame>
@@ -45,6 +46,13 @@ export function BuyPage({ params: { id } }: { params: { id: string } }) {
       )}
       <ErrorNote error={failed} />
       <p className="text-sm text-muted">Payment and access happen in one step on Stellar. If either fails, no money moves.</p>
+      {forAgents && (
+        <section className="flex flex-col gap-2.5 border-t border-line pt-5 text-sm">
+          <h2 className="flex items-center gap-2 font-semibold"><Bot size={18} className="text-action" aria-hidden />Buying with an AI agent?</h2>
+          <p className="text-muted">Give it this address. It pays the same price with <a href="https://x402.org" target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-ink">x402</a> and gets the files, without an account here.</p>
+          <CopyLink url={agentLink(id)} label="Address for agents" />
+        </section>
+      )}
     </Frame>
   );
 }

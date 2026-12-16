@@ -5,7 +5,7 @@ import { useApp } from "../lib/app.tsx";
 import { cx } from "../lib/format.ts";
 import { CommandBar } from "./CommandBar.tsx";
 import { ReceiptsDrawer } from "./ReceiptsDrawer.tsx";
-import { Skeleton, Wordmark } from "./ui.tsx";
+import { ErrorNote, Skeleton, Wordmark } from "./ui.tsx";
 
 const PLACES = [
   { href: "/drive", label: "My drive", short: "Drive", icon: FolderClosed },
@@ -17,10 +17,10 @@ const PLACES = [
 
 /** The frame around every signed-in screen. */
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, receipts, signOut } = useApp();
+  const { me, waitingFor, receipts, signOut } = useApp();
   const [path] = useLocation();
   const [receiptsOpen, setReceiptsOpen] = useState(false);
-  if (me === undefined) return <div className="mx-auto max-w-4xl p-8"><Skeleton /></div>;
+  if (me === undefined) return <div className="mx-auto grid max-w-4xl gap-5 p-8"><ErrorNote error={waitingFor} /><Skeleton /></div>;
   if (!me?.name) return <Redirect to={`/start?next=${encodeURIComponent(path)}`} />;
 
   const working = receipts.some((receipt) => receipt.state === "working");

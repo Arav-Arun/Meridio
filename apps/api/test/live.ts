@@ -1,63 +1,11 @@
 // Runs a whole story on testnet with two new people, through a server that is already running (pnpm run dev).
 // It uses the same client as the website, so whatever passes here works there.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
-import { type DeviceStore, Drive, type DriveErrorCode, isDriveError, type OwnerKey, random, sha256, stellarProof, walletMessage, walletSalt } from "@meridio/core";
 import { Library, prepare, understand } from "../../../packages/assistant/src/index.ts";
-import { config } from "../src/config.ts";
+import { connect, DAY, memory, network, now, refused, step, tag, text, verifiedHistory, wallet } from "./live-helpers.ts";
 
-const { network } = config;
-const API = process.env.API ?? "http://localhost:8788";
-const DAY = 24 * 60 * 60;
-const now = () => Math.floor(Date.now() / 1000);
-
-function memory(): DeviceStore {
-  const kept = new Map<string, Uint8Array>();
-  return {
-    get: async (key) => kept.get(key) ?? null,
-    set: async (key, value) => void kept.set(key, value),
-    delete: async (key) => void kept.delete(key),
-  };
-}
-
-/** Signs the way a Stellar wallet does. */
-async function wallet(): Promise<OwnerKey> {
-  const pair = Keypair.random();
-  const sign = (text: string) => new Uint8Array(pair.sign(createHash("sha256").update(`Stellar Signed Message:\n${text}`).digest()));
-  const owner = { tag: "Stellar" as const, values: [new Uint8Array(pair.rawPublicKey())] as const };
-  return {
-    owner,
-    salt: await walletSalt(owner),
-    secret: await sha256(sign("Unlock my Meridio files")),
-    sign: async (payload, says) => stellarProof(says, sign(walletMessage(says, payload))),
-  };
-}
-
-async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
-  const start = performance.now();
-  const result = await work();
-  console.log(`✓ ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)`);
-  return result;
-}
-
-const refused = (code: DriveErrorCode) => (error: unknown) => isDriveError(error) && error.code === code;
-const text = (content: string, name: string) => ({ name, data: new Blob([content], { type: "text/plain" }) });
-
-async function verifiedHistory(drive: Drive, folder: string) {
-  // Transaction confirmation can precede indexing of its event. Give the
-  // index time to catch up while requiring a matching ledger hash.
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const history = await drive.activity(folder);
-    if (history.genuine) return history;
-    await sleep(1000);
-  }
-  assert.fail("Indexed history did not match Stellar within 20 seconds");
-}
-
-const tag = Buffer.from(random(4)).toString("hex");
-const [ana, rahul] = [Drive.connect({ network, apiUrl: API, store: memory() }), Drive.connect({ network, apiUrl: API, store: memory() })];
+const [ana, rahul] = [connect(), connect()];
 const [anaKey, rahulKey] = [await wallet(), await wallet()];
 const evidence: { case: string; tx: string; folder: string }[] = [];
 
@@ -65,13 +13,13 @@ await step("Both sign in without owning any XLM", () => Promise.all([ana.signIn(
 await step("Both take a name and get a drive", () => Promise.all([ana.claimName(`ana-${tag}`), rahul.claimName(`rahul-${tag}`)]));
 await step("Ana revokes a second device and its saved session is rejected", async () => {
   const saved = memory();
-  const laptop = Drive.connect({ network, apiUrl: API, store: saved });
+  const laptop = connect(saved);
   await laptop.signIn(anaKey);
   const another = (await ana.devices()).find((device) => !device.current);
   assert(another);
   assert.equal((await laptop.restore())?.account, ana.me!.account);
   await ana.revokeDevice(anaKey, another.id);
-  assert.equal(await Drive.connect({ network, apiUrl: API, store: saved }).restore(), null);
+  assert.equal(await connect(saved).restore(), null);
 });
 
 const work = await step("Ana makes a folder", () => ana.createFolder(ana.home, "Work"));
@@ -129,7 +77,7 @@ await step("A typed command previews its plan and shares only after approval", a
 });
 await assert.rejects(
   ana.withAssistant({ actions: ["share"], folders: [work.id], uses: 1 }, (assistant) => assistant.unshareEveryone(work.id)),
-  refused("refused"),
+  refused("key-refused"),
 );
 console.log("✓ Stellar stops the assistant from doing anything else");
 await step("Rahul adds a file as an editor", () => rahul.upload(work.id, [text("From Rahul", "Hello.txt")]));
@@ -143,7 +91,7 @@ await assert.rejects(rahul.download(received), refused("no-access"));
 
 const link = await step("Ana makes a link", () => ana.shareByLink({ folder: work.id, file: notes.id }, { role: "viewer", until: now() + DAY }));
 await step("Somebody without an account opens it", async () => {
-  const visitor = Drive.connect({ network, apiUrl: API, store: memory() });
+  const visitor = connect();
   const { files } = await visitor.openLink(link);
   assert.equal(await (await files[0]!.load()).text(), "My notes");
 });
@@ -170,7 +118,7 @@ await step("Ana moves the notes and opens them in their new folder", async () =>
 await step("Rahul buys Ana's research for 2 test USDC", async () => {
   const research = await ana.createFolder(ana.home, "Research");
   await ana.upload(research.id, [text("Secret findings", "Paper.txt")]);
-  const listing = { title: "Research", about: "A paper", files: 1, bytes: 15 };
+  const listing = { title: "Research", about: "A paper" };
   const price = 20_000_000n;
   await ana.sell({ folder: research.id }, { price, token: network.usdc, days: 30, payees: [{ to: ana.me!.account, percent: 100 }], listing });
   await assert.rejects(rahul.page(research.id), refused("no-access"));
@@ -215,7 +163,7 @@ await step("Ana gives the folder to Rahul", async () => {
 await step("The history matches what Stellar vouches for", async () => {
   const { entries, genuine } = await verifiedHistory(rahul, work.id);
   assert(genuine);
-  for (const [action, label] of [["Shared", "Share"], ["Locked", "End access"], ["OwnershipTaken", "Transfer ownership"]] as const) {
+  for (const [action, label] of [["Shared", "Share"], ["Locked", "End access"], ["Guarded", "Quantum-safe approval"], ["OwnershipTaken", "Transfer ownership"]] as const) {
     const entry = entries.find((entry) => entry.action.tag === action);
     if (entry) evidence.push({ case: label, tx: entry.tx, folder: work.id });
   }

@@ -14,7 +14,7 @@ function keeper(role: Role | Error, open?: () => string | undefined) {
     if (role instanceof Error) throw role;
     return { access: { role }, folder: { content: random(32) } };
   };
-  const blocks: Pick<Blocks, "get"> = { get: async () => utf8(JSON.stringify({ open: open?.() })) };
+  const blocks: Pick<Blocks, "get"> = { get: async () => utf8(JSON.stringify({ v: 1, folder, open: open?.() })) };
   return new Keeper({ drive, directory: async () => null } as never, blocks, new Uint8Array(32).fill(7));
 }
 

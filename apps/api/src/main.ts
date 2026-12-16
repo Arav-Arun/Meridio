@@ -11,6 +11,7 @@ import { Limits } from "./limits.ts";
 import { Relayer } from "./relayer.ts";
 import { startStorage } from "./storage.ts";
 import { IndexStore } from "./store.ts";
+import { AgentShop } from "./x402.ts";
 
 const { network } = config;
 const chain = new Chain(network);
@@ -20,12 +21,15 @@ const store = new IndexStore(config.dataDir, network.drive);
 const indexer = new Indexer(network, store);
 const limits = new Limits();
 
+const keeper = new Keeper(chain, blocks, config.keeperKey);
+
 const app = createApp({
   network,
   accounts: new Accounts(chain, relayer, config.deployerSecret),
   faucet: new Faucet(chain, relayer, config.deployerSecret),
   relayer,
-  keeper: new Keeper(chain, blocks, config.keeperKey),
+  keeper,
+  shop: new AgentShop({ network, chain, blocks, keeper, relayer, secret: config.keeperKey, publicUrl: config.publicUrl }),
   blocks,
   store,
   indexer,

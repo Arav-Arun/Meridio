@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useApp } from "../lib/app.tsx";
 import { explorer, formatAgo } from "../lib/format.ts";
 
-/** What each action on this device did, with links to check it on Stellar and IPFS. */
+/** What each action on this device did, with links to check it on Stellar. */
 export function ReceiptsDrawer({ onClose }: { onClose: () => void }) {
   const { receipts } = useApp();
   const ref = useRef<HTMLDialogElement>(null);

@@ -25,11 +25,28 @@ pub enum Data {
     Guard(Id),
 }
 
+/// What an owner set up stops counting once the folder, or one above it, belongs to somebody else. So these three
+/// remember whose they are.
+#[contracttype]
+#[derive(Clone)]
+pub struct Listed {
+    pub offer: Offer,
+    pub by: Address,
+}
+
 #[contracttype]
 #[derive(Clone)]
 pub struct NextOwner {
     pub account: Address,
     pub note: BytesN<32>,
+    pub by: Address,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Guard {
+    pub key: BytesN<32>,
+    pub by: Address,
 }
 
 #[contracttype]
@@ -45,6 +62,8 @@ pub fn get<T: TryFromVal<Env, Val>>(env: &Env, key: Data) -> Option<T> {
 pub fn set<T: IntoVal<Env, Val>>(env: &Env, key: Data, value: &T) {
     env.storage().persistent().set(&key, value);
     env.storage().persistent().extend_ttl(&key, RENEW_BELOW, KEEP_FOR);
+    // The contract itself is kept for as long as people use it.
+    env.storage().instance().extend_ttl(RENEW_BELOW, KEEP_FOR);
 }
 
 pub fn remove(env: &Env, key: Data) {
@@ -67,8 +86,16 @@ pub fn rule(env: &Env, id: &Id) -> Rule {
     get(env, Data::Rule(id.clone())).unwrap_or(Rule::Closed)
 }
 
-pub fn offer(env: &Env, id: &Id) -> Option<Offer> {
-    get(env, Data::Offer(id.clone()))
+pub fn offer(env: &Env, id: &Id, owner: &Address) -> Option<Offer> {
+    get(env, Data::Offer(id.clone())).filter(|listed: &Listed| listed.by == *owner).map(|listed| listed.offer)
+}
+
+pub fn next_owner(env: &Env, id: &Id, owner: &Address) -> Option<NextOwner> {
+    get(env, Data::NextOwner(id.clone())).filter(|next: &NextOwner| next.by == *owner)
+}
+
+pub fn guard(env: &Env, id: &Id, owner: &Address) -> Option<BytesN<32>> {
+    get(env, Data::Guard(id.clone())).filter(|guard: &Guard| guard.by == *owner).map(|guard| guard.key)
 }
 
 pub fn sold_until(env: &Env, id: &Id) -> u64 {

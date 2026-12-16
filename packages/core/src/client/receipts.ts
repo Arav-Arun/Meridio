@@ -2,7 +2,7 @@ import type { Receipt, Step } from "./types.ts";
 
 type Listener = (receipt: Receipt) => void;
 
-/** Records what each action did, so people can see it and check it on Stellar and IPFS. */
+/** Records what each action did, so people can see it and check it on Stellar. */
 export class Receipts {
   private readonly listeners = new Set<Listener>();
 

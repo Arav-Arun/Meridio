@@ -1,4 +1,5 @@
 import { type Bytes, concat, same, sha256 } from "./bytes.ts";
+import { DriveError, type DriveErrorCode } from "./client/errors.ts";
 
 // Everything stored is a block of at most about 1 MB, named by its SHA-256. That name is also its address on IPFS, so
 // the 32 bytes a contract keeps are enough to find the block anywhere, and to tell whether it was changed.
@@ -52,7 +53,10 @@ export class BlockMissing extends Error {}
 
 const GATEWAYS = ["https://ipfs.io/ipfs", "https://dweb.link/ipfs"];
 
-/** Keeps blocks with our API, which runs an IPFS node. If it can't answer, any public IPFS gateway will do. */
+/**
+ * Keeps blocks with our API, under their IPFS names. If it can't answer, public IPFS gateways are asked too. They have
+ * the block only when our server, or anyone else with a copy, shares it on the IPFS network.
+ */
 export class RemoteBlocks implements Blocks {
   private readonly api: string;
   private readonly gateways: string[];
@@ -64,8 +68,13 @@ export class RemoteBlocks implements Blocks {
 
   async put(block: Bytes): Promise<Bytes> {
     const hash = await sha256(block);
-    const response = await fetch(`${this.api}/blocks`, { method: "POST", body: block });
-    if (!response.ok) throw new Error(`Storage answered ${response.status}`);
+    const response = await fetch(`${this.api}/blocks`, { method: "POST", body: block }).catch((error: unknown) => {
+      throw new DriveError("offline", String(error));
+    });
+    if (!response.ok) {
+      const { error } = (await response.json().catch(() => ({}))) as { error?: DriveErrorCode };
+      throw new DriveError(error ?? "unavailable", `Storage answered ${response.status}`);
+    }
     return hash;
   }
 

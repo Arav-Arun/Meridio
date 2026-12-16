@@ -2,6 +2,7 @@ import { type Bytes, fromHex, random, same, sha256, toHex } from "../bytes.ts";
 import { RemoteBlocks } from "../blocks.ts";
 import { accountAddress, accountInterface, authorize, type Call, Chain, directoryInterface, type Signer } from "../chain.ts";
 import { type Identity, identityFrom, type SigningKey, signingKey } from "../identity.ts";
+import type { ChildRecord } from "../document.ts";
 import type { Network } from "../networks.ts";
 import { Api } from "./api.ts";
 import { DriveError } from "./errors.ts";
@@ -40,6 +41,8 @@ export class Context {
   /** Half A of every folder seen so far. */
   readonly halves = new Map<string, Bytes>();
   readonly secrets = new Map<string, Promise<Bytes>>();
+  /** Folders picked for single files that don't have one on Stellar yet. */
+  readonly planned = new Map<string, ChildRecord>();
   private current: Session | null = null;
   private readonly people = new Map<string, Promise<Person>>();
 
@@ -60,8 +63,7 @@ export class Context {
   }
 
   begin(session: Session): Me {
-    this.halves.clear();
-    this.secrets.clear();
+    this.forget();
     this.halves.set(toHex(session.identity.home.id), session.identity.home.half);
     this.current = session;
     return publicPart(session);
@@ -69,8 +71,13 @@ export class Context {
 
   end(): void {
     this.current = null;
+    this.forget();
+  }
+
+  private forget(): void {
     this.halves.clear();
     this.secrets.clear();
+    this.planned.clear();
   }
 
   /** The same person and connections, but everything is signed with another key. */
