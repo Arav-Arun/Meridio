@@ -1,4 +1,4 @@
-import type { Place, ShareTerms } from "@meridio/core";
+import { isDriveError, type Place, type ShareTerms } from "@meridio/core";
 import { Check, LinkIcon, LoaderCircle, UserRound, Users } from "lucide-react";
 import { type FormEvent, useDeferredValue, useState } from "react";
 import { drive, useAction, useLoad } from "../lib/app.tsx";
@@ -108,7 +108,10 @@ export function usePerson(typed: string) {
   const { data, error } = useLoad(name.length >= 3 ? `person:${name}` : null, () => drive.findPerson(name));
   if (current.length < 3) return { hint: "The name they chose when they signed up." };
   if (name !== current) return { hint: `Looking up ${current}` };
-  if (error) return { hint: <span className="text-danger">Nobody here is called {name}.</span> };
+  if (error) {
+    const missing = isDriveError(error) && error.code === "no-such-person";
+    return { hint: <span className="text-danger">{missing ? `No Meridio account found for @${name}.` : `Couldn’t check @${name}. Please try again.`}</span> };
+  }
   if (!data) return { hint: <span className="inline-flex items-center gap-1.5"><LoaderCircle size={13} className="animate-spin" aria-hidden />Looking up {name}</span> };
   return { found: data, hint: <span className="inline-flex items-center gap-1.5 text-private"><Check size={14} aria-hidden />Found {data.name}</span> };
 }

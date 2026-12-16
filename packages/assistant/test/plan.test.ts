@@ -48,6 +48,57 @@ test("removing somebody only touches what was named, and waits for a yes", async
   assert.deepEqual(plan.kind === "confirm" && plan.options.map(({ id }) => id), ["sem"]);
 });
 
+test("access changes only affect the exact person or team shown for approval", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const members = ["raju", "raju-pune", "rajul", "team", "everyone", "design-team", "james"].map((label) => ({
+    ...access.members[0]!, id: label, label, account: `C${label}`, state: "active" as const, until: NOW + 3600,
+  }));
+  const design = { id: "design", kind: "team" as const, label: "Design", role: "viewer" as const, state: "active" as const, until: NOW + 3600 };
+  const all = [...members, design, { ...design, id: "link", kind: "link" as const, label: "Anyone with the link" }];
+  for (const [command, expected] of [
+    ["revoke raju's access", "raju"],
+    ["remove @raju", "raju"],
+    ["revoke access for @raju to semester 4", "raju"],
+    ["revoke @everyone's access", "everyone"],
+    ["revoke @team's access", "team"],
+    ["revoke the team's access", "design"],
+    ["remove the design team from semester 4", "design"],
+    ["revoke @design-team's access", "design-team"],
+    ["revoke James’ access", "james"],
+    ["extend raju's access by a week", "raju"],
+    ["extend the design team's access by a week", "design"],
+  ] as const) {
+    const { world: there, asked } = await obedient();
+    there.drive.sharedThings = async () => [{ ...things[0]!, access: { ...access, members: all } }];
+    const [intent] = understand(command);
+    assert(intent?.do === "revoke" || intent?.do === "extend", command);
+    const plan = await prepare(intent, there);
+    assert(plan.kind === "confirm", command);
+    const member = all.find(({ id }) => id === expected)!;
+    assert.equal(plan.options.length, 1);
+    assert.deepEqual(asked.calls, []);
+    await plan.run(plan.chosen);
+    if (intent.do === "revoke") {
+      assert.equal(plan.options[0]!.detail, `Open to ${member.label}`, command);
+      assert.deepEqual(asked.calls, [["unshare", "sem", [member]]], command);
+    } else {
+      assert.deepEqual(asked.calls, [["changeEnd", "sem", member, member.until + 7 * 86400]], command);
+    }
+  }
+});
+
+test("a username ending in -team resolves to an account and repeated names share only once", async () => {
+  const { world: there, asked } = await obedient();
+  there.drive.findPerson = registered;
+  const [intent] = understand("share my marksheet with @design-team and @design-team");
+  const plan = await prepare(intent!, there);
+  assert(plan.kind === "confirm");
+  assert.equal(plan.title, "Share with design-team");
+  await plan.run(plan.chosen);
+  assert.equal(asked.calls.length, 1);
+  assert.equal(asked.calls[0]![0], "share");
+});
+
 test("sharing finds the person among those already known", async () => {
   const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: NOW + 3600 }, await world());
   assert.equal(plan.kind, "confirm");

@@ -112,7 +112,7 @@
   padding: 17px clamp(14px, 2vw, 26px);
   vertical-align: top;
 }
-.landing-compared tr > :first-child { width: 24%; padding-left: var(--inset); }
+.landing-compared tr > :first-child { width: 25%; padding-left: var(--inset); }
 .landing-compared tr > :nth-child(2) { width: 34%; border-inline: 1px solid var(--color-ink); }
 .landing-compared tbody tr { border-top: 1px solid var(--color-ink); }
 .landing-compared th { font-weight: 600; }

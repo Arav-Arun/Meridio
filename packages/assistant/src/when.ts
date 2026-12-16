@@ -7,6 +7,7 @@ const DAY = 86_400;
 const COUNT = `(\\d+(?:\\.\\d+)?|${Object.keys(NUMBERS).join("|")})(?: an?)?`;
 const LASTING = new RegExp(`\\s*\\b(for|by)( another| the next)? ?${COUNT}( more)? (minute|min|hour|hr|day|week|month|year)s?( more| longer)?\\b`);
 const ANOTHER = new RegExp(`\\s*\\b(for|by)( another) (minute|hour|day|week|month|year)\\b`);
+const UNCLEAR_DURATION = /(?:^|\s)(?:for|by) (?:(?!(?:for|by) )[\w.-]+ ){1,4}(?:minute|min|hour|hr|day|week|month|year)s?$/;
 const UNTIL = /\s*\b(?:until|till|til|up to|ending|ends?)(?: on| at)? (.+)$/;
 const CLOCK = /\b(?:at |by )?(?:(\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.?|p\.m\.?)|(\d{1,2}):(\d{2})|(noon|midday|midnight))$/;
 
@@ -37,6 +38,9 @@ export function takeEnding(text: string, now: Date): Ending {
     if (!Number.isFinite(elapsed) || elapsed <= 0) return { rest, until: null, more: false, unclear: lasting[0].trim() };
     return { rest, until: seconds(end), more: by === "by" || Boolean(another?.includes("another") || more || longer), durationDays };
   }
+  // An unrecognized duration must not silently turn into an open-ended share.
+  const unclear = UNCLEAR_DURATION.exec(text);
+  if (unclear) return { rest: cut(text, unclear), until: null, more: false, unclear: unclear[0].trim() };
   const until = UNTIL.exec(text);
   if (!until) return { rest: text, until: null, more: false };
   const end = readTime(until[1]!, now);
@@ -79,7 +83,7 @@ function readClock([, hour, minute, half, hour24, minute24, word]: RegExpExecArr
   if (word) return { hours: word === "midnight" ? 0 : 12, minutes: 0 };
   const hours = half ? (Number(hour) % 12) + (half.startsWith("p") ? 12 : 0) : Number(hour24);
   const minutes = Number(minute ?? minute24 ?? 0);
-  return hours < 24 && minutes < 60 && (!half || Number(hour) <= 12) ? { hours, minutes } : undefined;
+  return hours < 24 && minutes < 60 && (!half || (Number(hour) >= 1 && Number(hour) <= 12)) ? { hours, minutes } : undefined;
 }
 
 function readDay(text: string, now: Date): Date | undefined {

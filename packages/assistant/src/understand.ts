@@ -60,13 +60,15 @@ const READERS: Reader[] = [
   [/^(?:sell (?:access to )?|put )(.+?) (?:up for sale |on sale )?(?:for|at) \$?(\d+(?:\.\d+)?)\s*(usdc|usd|dollars?|bucks|xlm|lumens?)?$/, ([, what, price, token], { days }) => ({ do: "sell", what: thing(what), price: price!, token: /^(xlm|lumen)/.test(token ?? "") ? "XLM" : "USDC", days })],
 
   [/^(?:extend|renew|prolong) (?:the )?access (?:for|of) (.+?)(?: (?:to|on) (.+))?$/, ([, who, what], ending) => ({ do: "extend", what: thing(what ?? EVERYTHING), people: names(who), more: ending.more, ...timed(ending) })],
-  [/^(?:extend|renew|prolong) (.+?)(?:'s|s'|') (?:access|time)(?: (?:to|on) (.+))?$/, ([, who, what], ending) => ({ do: "extend", what: thing(what ?? EVERYTHING), people: names(who), more: ending.more, ...timed(ending) })],
+  [/^(?:extend|renew|prolong) (.+?)'s? (?:access|time)(?: (?:to|on) (.+))?$/, ([, who, what], ending) => ({ do: "extend", what: thing(what ?? EVERYTHING), people: names(who), more: ending.more, ...timed(ending) })],
   [/^(?:extend|renew|prolong) (?:the )?access to (.+)$/, ([, what], ending) => ({ do: "extend", what: thing(what), people: [], more: ending.more, ...timed(ending) })],
 
   [/^(?:stop sharing|unshare) (.+?) with (.+)$/, ([, what, who]) => ({ do: "revoke", what: thing(what), people: names(who) })],
   [/^(?:stop sharing|unshare|lock) (.+)$/, ([, what]) => ({ do: "revoke", what: thing(what), people: [] })],
-  [/^(?:revoke|remove|end|cancel|take away|stop) (?:(?:all|every)(?: of the)? |the )?access (?:to|for|from) (.+?)(?: (?:for|from) (.+))?$/, ([, what, who]) => ({ do: "revoke", what: thing(what), people: names(who) })],
-  [/^(?:revoke|remove|end|cancel|take away|stop) (.+?)(?:'s|s'|') access(?: (?:to|from) (.+))?$/, ([, who, what]) => ({ do: "revoke", what: thing(what ?? EVERYTHING), people: names(who) })],
+  [/^(?:revoke|remove|end|cancel|take away|stop) (?:(?:all|every)(?: of the)? |the )?access (?:for|from) (.+?)(?: (?:to|on) (.+))?$/, ([, who, what]) => ({ do: "revoke", what: thing(what ?? EVERYTHING), people: names(who) })],
+  [/^(?:revoke|remove|end|cancel|take away|stop) (?:(?:all|every)(?: of the)? |the )?access to (.+?)(?: (?:for|from) (.+))?$/, ([, what, who]) => ({ do: "revoke", what: thing(what), people: names(who) })],
+  [/^(?:revoke|remove|end|cancel|take away|stop) (.+?)'s? access(?: (?:to|from) (.+))?$/, ([, who, what]) => ({ do: "revoke", what: thing(what ?? EVERYTHING), people: names(who) })],
+  [/^(?:remove|revoke|kick) (@[a-z0-9-]+)$/, ([, who]) => ({ do: "revoke", what: EVERYTHING, people: names(who) })],
   [/^(?:remove|revoke|kick) (.+?) (?:from|out of) (.+)$/, ([, who, what]) => ({ do: "revoke", what: thing(what), people: names(who) })],
 
   [/^(?:ask (.+?) for|(?:ask|get) (.+?) to (?:send|give|share|upload|add)(?: me| us)?) (.+)$/, ([, who, sender, what], ending) => ({ do: "request", name: thing(what), person: names(who ?? sender)[0] ?? "", ...timed(ending) })],
@@ -120,8 +122,16 @@ function thing(words = ""): string {
   return what;
 }
 
+const EVERYONE = /^(?:everyone|everybody|anyone|all|other people|people)$/;
 const names = (words = ""): string[] =>
-  words.split(/,\s*(?:and )?| and | & /).map((name) => name.trim().replace(/^@/, "").replace(/^(?:my|our) /, "the ")).filter((name) => name !== "" && !/^(?:everyone|everybody|anyone|all|other people|people)$/.test(name));
+  words.split(/,\s*(?:and )?| and | & /)
+    .map((name) => name.trim().replace(/^(?:my|our) /, "the "))
+    .filter((name) => name !== "" && !EVERYONE.test(name))
+    // Keep the distinction between “everyone” and an account called @everyone.
+    .map((name) => {
+      const username = name.replace(/^@/, "");
+      return username === "team" || EVERYONE.test(username) ? name : username;
+    });
 
 function roleOf(word = ""): ShareTerms["role"] {
   if (/^(?:edit|change|write|add)/.test(word)) return "editor";

@@ -187,7 +187,9 @@ async function share(intent: Extract<Intent, { do: "share" }>, world: World): Pr
   for (const name of intent.people) {
     const match = await recipient(name, known, world);
     if ("choices" in match) return { kind: "ask", typed: NAME, ...match, answer: (choice) => ({ ...intent, people: intent.people.map((other) => (other === name ? choice : other)) }) };
-    to.push(match.who);
+    const who = match.who;
+    const duplicate = to.some((other) => isTeam(who) ? isTeam(other) && other.id === who.id : !isTeam(other) && other.account === who.account);
+    if (!duplicate) to.push(who);
   }
   const strangers = to.filter((who) => !isTeam(who) && !known.some((person) => person.account === who.account));
   const everyone = list(to.map(nameOf));
@@ -247,7 +249,7 @@ const noteIn = (found: Target[]): string => (found.some(({ file }) => file && !f
 async function extend(intent: Extract<Intent, { do: "extend" }>, world: World): Promise<Plan> {
   const { what, people, until, more } = intent;
   if (until === null) return askWhen({ ...intent, unclear: "later" })!;
-  const now = Date.now() / 1000;
+  const now = Math.floor(Date.now() / 1000);
   // Links and buyers can't be given more time: a link is made again, and a buyer buys again.
   const things = (await sharedMatching(what, world))
     .map((thing) => ({ ...thing, who: membersCalled(thing.access.members, people, true).filter(canChangeEnd) }))
@@ -618,11 +620,15 @@ async function contacts({ drive, branches }: World): Promise<Person[]> {
 
 type Recipient = { who: Person | Folder } | { question: string; choices: string[] };
 
+// “Design team” refers to a group. “@design-team” refers to a username.
+const isTeamName = (words: string) => /(?:^| )team$/.test(words);
+const teamName = (words: string) => words.toLowerCase().replace(/^the /, "").replace(/(?:^| )team$/, "");
+
 async function recipient(said: string, known: Person[], { drive, branches }: World): Promise<Recipient> {
   const teams = branches.filter(({ folder }) => folder.kind === "team" && folder.role === "owner").map(({ folder }) => folder);
-  if (/\bteam$/.test(said)) {
-    const words = said.replace(/^the /, "").replace(/\s*team$/, "");
-    const matching = teams.filter(({ name }) => name.toLowerCase().includes(words));
+  if (isTeamName(said)) {
+    const words = teamName(said);
+    const matching = teams.filter(({ name }) => !words || teamName(name) === words);
     if (matching.length === 1) return { who: matching[0]! };
     if (teams.length === 0) return { question: "You don’t have a team yet. Who should get it?", choices: [] };
     return { question: "Which team?", choices: teams.map(({ name }) => `${name.replace(/ team$/i, "")} team`) };
@@ -652,8 +658,14 @@ function membersCalled(members: Member[], people: string[], ended = false): Memb
   // What somebody paid for stays theirs.
   const current = members.filter(({ state, kind }) => (ended || state !== "ended") && kind !== "buyer");
   if (people.length === 0) return current;
-  const wanted = people.map((name) => name.replace(/^the /, "").replace(/\s*team$/, "").replace(/\s+/g, "-").toLowerCase());
-  return current.filter(({ label }) => wanted.some((name) => label.toLowerCase().replace(/\s+/g, "-").startsWith(name)));
+  return current.filter(({ kind, label }) => people.some((name) => {
+    if (isTeamName(name)) {
+      const team = teamName(name);
+      return kind === "team" && (!team || teamName(label) === team);
+    }
+    const username = name.replace(/^@|^the /, "").replace(/\s+/g, "-").toLowerCase();
+    return kind === "person" && label.toLowerCase() === username;
+  }));
 }
 
 // Words
