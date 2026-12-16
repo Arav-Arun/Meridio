@@ -267,7 +267,7 @@ function ConfirmView({ plan, busy, onAgree, onCancel }: { plan: Confirm; busy: b
       {plan.notes.map((note) => <p key={note} className="text-sm">{note}</p>)}
       {plan.limits && <p className="flex gap-2 bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" aria-hidden />The assistant can only {plan.limits}. Stellar blocks anything else.</p>}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-card px-4 py-3 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5">
-        <span role="status" className="mr-auto text-sm text-muted">{busy && (receipts[0]?.steps.at(-1)?.label ?? "Asking Stellar")}</span>
+        <span role="status" className="mr-auto text-sm text-muted">{busy && (receipts.find(({ state }) => state === "working")?.steps.at(-1)?.label ?? "Asking Stellar")}</span>
         <Button variant="quiet" onClick={onCancel} disabled={busy}>Cancel</Button>
         <Button type="submit" variant={plan.danger ? "danger" : "primary"} busy={busy} disabled={chosen.length === 0}>{plan.button}</Button>
       </div>
