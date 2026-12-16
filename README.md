@@ -2,7 +2,7 @@
 
 Meridio is an encrypted drive for sharing files with an expiry date or selling access in USDC. Your browser encrypts files and filenames. Stellar smart contracts record access rules and settle payments.
 
-[Open Meridio](https://meridioapp.xyz/) · [Watch the demo](https://www.youtube.com/watch?v=DHGyK34aX0Q) · [Run locally](#how-to-run)
+https://github.com/user-attachments/assets/71ccb88a-6424-4d3a-8a36-f6bea97b78f0
 
 ## The idea
 
