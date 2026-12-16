@@ -195,36 +195,31 @@ function SharingExample() {
   );
 }
 
-/** Picking a case shows what you would say, and the ticket that comes out of it. */
-function UseCases() {
-  const [chosen, setChosen] = useState(0);
-  const { say, ends, gets } = USE_CASES[chosen]!;
-  return (
-    <section id="uses" className="landing-uses">
-      <div>
-        <Heading label="Use cases" title="For files people need" accent="only for a while" />
-        <ul className="uses-list">
-          {USE_CASES.map(({ title, then }, index) => (
-            <li key={title}>
-              <button type="button" aria-expanded={index === chosen} onClick={() => setChosen(index)}>{title}</button>
-              <p hidden={index !== chosen}>{then}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="uses-scene">
-        {USE_CASES.map(({ picture }, index) => <img key={picture} src={`/uses/${picture}.avif`} alt="" loading="lazy" decoding="async" data-shown={index === chosen} />)}
-        <div key={chosen} className="uses-result" aria-live="polite">
-          <p className="uses-say"><Mic size={18} aria-hidden />{say}</p>
-          <div className="ticket uses-ticket">
-            <p><span>{ends[0]}</span>{ends[1]}</p>
-            <p>{gets}</p>
+/** In each one: what you would say, and the ticket that comes out of it. */
+const UseCases = () => (
+  <section id="uses" className="landing-uses">
+    <div className="uses-heading">
+      <Heading label="Use cases" title="For files people need" accent="only for a while" />
+      <p className="landing-copy">Say who a file is for and when that ends. Every sentence here works in the app.</p>
+    </div>
+    <ul>
+      {USE_CASES.map(({ picture, title, say, ends, gets, then }) => (
+        <li key={picture}>
+          <div className="uses-scene">
+            <img src={`/uses/${picture}.avif`} alt="" loading="lazy" decoding="async" />
+            <p className="uses-say"><Mic size={17} aria-hidden />{say}</p>
+            <div className="ticket uses-ticket">
+              <p><span>{ends[0]}</span>{ends[1]}</p>
+              <p>{gets}</p>
+            </div>
           </div>
-        </div>
-      </div>
-    </section>
-  );
-}
+          <h3>{title}</h3>
+          <p>{then}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
 
 function Technology() {
   return (
