@@ -3,7 +3,7 @@
 
 import type { ShareTerms } from "@meridio/core";
 import { EVERYTHING, type Intent, THIS } from "./intent.ts";
-import { daysUntil, type Ending, takeEnding } from "./when.ts";
+import { type Ending, takeEnding } from "./when.ts";
 
 const POLITE = /^(?:(?:hey|ok|okay|hi)[ ,]+)?(?:meridio[ ,]+)?(?:(?:please|can you|could you|would you|will you|i want to|i want you to|i need to|i'd like to|let's|help me)[ ,]+)*/;
 /** Verbs that can follow "and" and start a new request. */
@@ -31,7 +31,7 @@ export function understand(sentence: string, now = new Date()): Intent[] {
 }
 
 interface Said extends Ending {
-  days: number;
+  days: number | null;
 }
 type Reader = [RegExp, (match: RegExpExecArray, ending: Said) => Intent];
 
@@ -93,9 +93,12 @@ const READERS: Reader[] = [
 ];
 
 function read(clause: string, now: Date): Intent | undefined {
+  // The command bar suggests “Share <file> until Friday with …”.
+  const ordered = clause.replace(/^(share .+?) (until .+?) with (.+)$/, "$1 with $3 $2");
   // "Ask Rahul for his ID by Friday": only there does "by" name the end.
-  const ending = takeEnding(/^(?:ask|request|collect|get) /.test(clause) ? clause.replace(/ (?:by|before) (?!.* (?:by|before) )/, " until ") : clause, now);
-  const intent = match(ending.rest, { ...ending, days: ending.until === null ? 0 : daysUntil(ending.until, now) });
+  const ending = takeEnding(/^(?:ask|request|collect|get) /.test(ordered) ? ordered.replace(/ (?:by|before) (?!.* (?:by|before) )/, " until ") : ordered, now);
+  const days = ending.rest === ordered ? 0 : ending.durationDays ?? null;
+  const intent = match(ending.rest, { ...ending, days: Number.isInteger(days) ? days : null });
   // Only some requests can end. In a search, "until" is just another word to look for.
   return intent?.do === "find" ? match(clause, { rest: clause, until: null, more: false, days: 0 }) : intent;
 }

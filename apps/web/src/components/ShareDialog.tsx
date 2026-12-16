@@ -36,6 +36,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!ready) return;
     void run(async () => {
       const terms: ShareTerms = { role: to === "link" || peopleOnly ? "viewer" : role, until: endDate.end() };
       if (to === "link") {
@@ -102,9 +103,11 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
 
 /** Looks a name up on Stellar while it's being typed. */
 export function usePerson(typed: string) {
-  const name = useDeferredValue(typed.trim().toLowerCase().replace(/^@/, ""));
+  const current = typed.trim().toLowerCase().replace(/^@/, "");
+  const name = useDeferredValue(current);
   const { data, error } = useLoad(name.length >= 3 ? `person:${name}` : null, () => drive.findPerson(name));
-  if (name.length < 3) return { hint: "The name they chose when they signed up." };
+  if (current.length < 3) return { hint: "The name they chose when they signed up." };
+  if (name !== current) return { hint: `Looking up ${current}` };
   if (error) return { hint: <span className="text-danger">Nobody here is called {name}.</span> };
   if (!data) return { hint: <span className="inline-flex items-center gap-1.5"><LoaderCircle size={13} className="animate-spin" aria-hidden />Looking up {name}</span> };
   return { found: data, hint: <span className="inline-flex items-center gap-1.5 text-private"><Check size={14} aria-hidden />Found {data.name}</span> };

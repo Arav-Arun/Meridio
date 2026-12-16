@@ -1,15 +1,29 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { type Actor, type Blocks, boxKeys, type Bytes, fromBase64Url, lockWays, makePass, openPass, passMessage, random, Role, storeContent, testnet, toBase64Url, toHex, unlock, writeDocument } from "@meridio/core";
 import { Account, Address, Keypair, nativeToScVal, Operation, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { Keeper } from "@meridio/keeper";
+import { savePurchase } from "../scripts/agent.ts";
 import { createApp, type Services } from "../src/app.ts";
 import { Limits } from "../src/limits.ts";
 import { AgentShop, PaymentRefused, readPayment } from "../src/x402.ts";
 
 const agent = Keypair.random().publicKey();
+
+test("the example agent saves both files when two chapters have the same filename", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "meridio-agent-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = await savePurchase(dir, "Chapter 1/Notes.txt", Buffer.from("first"));
+  const second = await savePurchase(dir, "Chapter 2/Notes.txt", Buffer.from("second"));
+  assert.equal(await readFile(first, "utf8"), "first");
+  assert.equal(await readFile(second, "utf8"), "second");
+});
+
 const seller = StrKey.encodeContract(Buffer.from(random(32)));
 const price: PaymentRequirements = { scheme: "exact", network: "stellar:testnet", asset: testnet.usdc, amount: "20000000", payTo: seller, maxTimeoutSeconds: 120, extra: { days: 7, title: "Notes" } };
 

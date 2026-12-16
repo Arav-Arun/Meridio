@@ -338,6 +338,19 @@ async function organize({ what, by }: Extract<Intent, { do: "organize" }>, world
 }
 
 async function sell({ what, price, token, days }: Extract<Intent, { do: "sell" }>, world: World): Promise<Plan> {
+  if (days === null) {
+    return {
+      kind: "ask",
+      question: "Paid access starts at purchase and lasts a whole number of days. How long should each buyer have access?",
+      choices: ["1 day", "7 days", "30 days", "No end date"],
+      typed: "Number of days, e.g. 14",
+      answer: (choice) => {
+        const count = Number(choice.replace(/ days?$/, ""));
+        const duration = Number.isInteger(count) && count > 0 && count <= 0xffff_ffff ? count : null;
+        return { do: "sell", what, price, token, days: choice.toLowerCase() === "no end date" ? 0 : duration };
+      },
+    };
+  }
   const { drive } = world;
   const found = await targets(what, world, isOwned);
   const amount = parseAmount(price);

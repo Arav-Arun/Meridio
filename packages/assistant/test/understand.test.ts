@@ -48,6 +48,12 @@ says("share my lease with rahul until tomorrow at 5:30 pm", shared(on(12, 16, 17
 says("share my lease with rahul until 5pm", shared(on(12, 15, 17)));
 says("share my lease with rahul until 9am", shared(on(12, 16, 9)));
 says("share my lease with rahul until friday 17:30", shared(on(12, 18, 17, 30)));
+says("Share lease until Friday with rahul", shared(at(12, 18)));
+says("share my lease with rahul until Friday before lunch", { ...shared(at(12, 18)), until: null, unclear: "friday before lunch" });
+test("one month from January 31 ends on the last day of February", () => {
+  const [intent] = understand("share my lease with rahul for one month", new Date(2026, 0, 31, 10));
+  assert.deepEqual(intent, shared(on(2, 28, 10)));
+});
 says("share my lease with rahul until midnight", shared(on(12, 16, 0)));
 says("share my lease with rahul until 12/20", shared(at(12, 20)));
 says("share my lease with rahul until 20/12/2026", shared(at(12, 20)));

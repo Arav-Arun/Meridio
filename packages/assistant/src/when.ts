@@ -17,6 +17,8 @@ export interface Ending {
   until: number | null;
   /** Said as an addition, such as "by a week" or "for another hour". */
   more: boolean;
+  /** Paid access lasts a whole number of days from each purchase. */
+  durationDays?: number;
   /** Words that stand where a time should, but that nobody could turn into one. */
   unclear?: string;
 }
@@ -26,7 +28,14 @@ export function takeEnding(text: string, now: Date): Ending {
   const lasting = LASTING.exec(text) ?? spread(ANOTHER.exec(text));
   if (lasting) {
     const [, by, another, count, more, unit, longer] = lasting;
-    return { rest: cut(text, lasting), until: seconds(later(now, NUMBERS[count!] ?? Number(count), unit!)), more: by === "by" || Boolean(another?.includes("another") || more || longer) };
+    const amount = NUMBERS[count!] ?? Number(count);
+    const end = later(now, amount, unit!);
+    const elapsed = (end.getTime() - now.getTime()) / 1000 / DAY;
+    // Calendar months and years can straddle a daylight saving change.
+    const durationDays = unit === "month" || unit === "year" ? Math.round(elapsed) : elapsed;
+    const rest = cut(text, lasting);
+    if (!Number.isFinite(elapsed) || elapsed <= 0) return { rest, until: null, more: false, unclear: lasting[0].trim() };
+    return { rest, until: seconds(end), more: by === "by" || Boolean(another?.includes("another") || more || longer), durationDays };
   }
   const until = UNTIL.exec(text);
   if (!until) return { rest: text, until: null, more: false };
@@ -34,17 +43,17 @@ export function takeEnding(text: string, now: Date): Ending {
   return { rest: cut(text, until), until: end ? seconds(end) : null, more: false, ...(!end && { unclear: until[1]! }) };
 }
 
-/** How many whole days from now until then, and at least one. */
-export const daysUntil = (until: number, now: Date): number => Math.max(1, Math.round((until - now.getTime() / 1000) / DAY));
-
 /** "For another week" has no number, so it's read as "for another one week". */
 const spread = (match: RegExpExecArray | null) => match && (Object.assign([match[0], match[1], match[2], "one", undefined, match[3], undefined], { index: match.index }) as unknown as RegExpExecArray);
 
 function later(now: Date, count: number, unit: string): Date {
   const end = new Date(now);
-  if (unit === "month") end.setMonth(end.getMonth() + count);
-  else if (unit === "year") end.setFullYear(end.getFullYear() + count);
-  else end.setTime(end.getTime() + count * SECONDS[unit]! * 1_000);
+  if (unit === "month" || unit === "year") {
+    const months = unit === "year" ? count * 12 : count;
+    if (!Number.isInteger(months)) return new Date(NaN);
+    end.setMonth(end.getMonth() + months + 1, 0);
+    end.setDate(Math.min(now.getDate(), end.getDate()));
+  } else end.setTime(end.getTime() + count * SECONDS[unit]! * 1_000);
   return end;
 }
 
@@ -83,7 +92,7 @@ function readDay(text: string, now: Date): Date | undefined {
   if (/^(?:end of (?:the |this )?)week$/.test(words)) return plusDays(day, (7 - day.getDay()) % 7);
   if (/^(?:end of (?:the |this )?)month$/.test(words)) return new Date(day.getFullYear(), day.getMonth() + 1, 0);
   if (/^(?:end of (?:the |this )?)year$/.test(words)) return new Date(day.getFullYear(), 11, 31);
-  const weekday = DAYS.findIndex((name) => words === name || words === name.slice(0, 3) || words.startsWith(`${name} `));
+  const weekday = DAYS.findIndex((name) => words === name || words === name.slice(0, 3));
   // "Until Friday", said on a Friday, means the one after.
   if (weekday >= 0) return plusDays(day, (weekday - day.getDay() + 7) % 7 || 7);
   return readDate(words, now);

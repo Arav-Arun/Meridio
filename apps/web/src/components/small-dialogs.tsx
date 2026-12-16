@@ -20,6 +20,7 @@ export function FormDialog({ title, action, ready = true, danger = false, onSubm
   const { busy, error, run } = useAction();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!ready) return;
     if (await run(onSubmit)) onClose();
   };
   return (

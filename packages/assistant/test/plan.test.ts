@@ -4,6 +4,7 @@ import { type AccessList, type Branch, DriveError, type FileEntry, type Folder, 
 import type { Intent } from "../src/intent.ts";
 import { Library } from "../src/library.ts";
 import { prepare, type World } from "../src/plan.ts";
+import { understand } from "../src/understand.ts";
 
 const NOW = Math.floor(Date.now() / 1000);
 const ana = { account: "CANA", name: "ana" };
@@ -158,6 +159,20 @@ test("asks when something should end instead of sharing it forever", async () =>
   assert(Math.abs(answer.until - (NOW + 7 * 86_400)) < 4_000);
   assert.equal((plan.answer("No end date") as { until: null }).until, null);
   assert.equal((await prepare({ do: "link", what: "marksheet", until: NOW - 60 }, await world())).kind, "ask");
+});
+
+test("a sale with an unclear deadline, a fixed date or a partial day needs a duration", async () => {
+  const there = await world();
+  for (const ending of ["until the wedding", "until 2020-01-01", "until Friday", "for an hour", "for 0 days"]) {
+    const [intent] = understand(`Sell my marksheet for 2 USDC ${ending}`);
+    assert(intent?.do === "sell");
+    const plan = await prepare(intent, there);
+    assert(plan.kind === "ask", ending);
+    assert.deepEqual(plan.answer("7 days"), { ...intent, days: 7 });
+    assert.deepEqual(plan.answer("14"), { ...intent, days: 14 });
+    assert.deepEqual(plan.answer("No end date"), { ...intent, days: 0 });
+    assert.equal((await prepare(plan.answer("0"), there)).kind, "ask");
+  }
 });
 
 test("asking for something makes one request, to somebody already known", async () => {

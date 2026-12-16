@@ -24,8 +24,8 @@ export type Intent =
   /** No people means everyone. */
   | { do: "revoke"; what: string; people: string[] }
   | { do: "organize"; what: string; by: string }
-  /** Buyers can open it for this many days, or forever when it's 0. */
-  | { do: "sell"; what: string; price: string; token: "USDC" | "XLM"; days: number }
+  /** Zero means forever. A null duration needs clarification before listing. */
+  | { do: "sell"; what: string; price: string; token: "USDC" | "XLM"; days: number | null }
   | { do: "unsell"; what: string }
   | { do: "check"; what: string }
   | { do: "access"; what: string }

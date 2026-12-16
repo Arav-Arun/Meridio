@@ -1,21 +1,21 @@
 # Meridio
 
-**The private drive you can just talk to.** Say *"share my flat application with @lena until Friday"*. Your device encrypts the files, a contract on Stellar lets Lena in, and on Friday her access ends by itself.
+Meridio is an encrypted drive for sharing files with an expiry date or selling access in USDC. Your browser encrypts files and filenames. Stellar smart contracts record access rules and settle payments.
 
-https://github.com/user-attachments/assets/71ccb88a-6424-4d3a-8a36-f6bea97b78f0
+[Open Meridio](https://meridioapp.xyz/) · [Watch the demo](https://www.youtube.com/watch?v=DHGyK34aX0Q) · [Run locally](#how-to-run)
 
 ## The idea
 
-Files that matter have to leave our hands: an ID for a landlord, scans for a doctor, a contract for a client. Today we send a copy or a link. The copy stays in somebody's inbox, the link works for years, and the drive company can read all of it.
+A designer needs to share drafts with a client until Friday and release the final files when the client pays. Email attachments leave permanent copies, and a separate invoice means checking payment before sending the files.
 
-Meridio gives **access that ends** instead of copies. Who may open a file, until when and for how much is a rule in a contract on **Stellar**.
+With Meridio, the designer can set an expiry on the review folder and price the final folder in USDC. A single Stellar transaction pays the designer and grants the client access.
 
 | | An ordinary drive | Meridio |
 | --- | --- | --- |
 | **When access ends** | When you remember to remove them, or the company's server does | The contract on Stellar says no from the minute you chose, even if you're offline |
 | **Who decides who gets in** | The company, in its own database | A public contract that nobody can change, not even us |
 | **Where your files are** | With one company. If it closes your account, they're gone | With two independent providers on Filecoin's test network. If our server is down, your browser gets them from there |
-| **Who can read them** | Usually the company too | You, and the people you let in. They're encrypted before they leave your device |
+| **Who can read them** | Depends on the provider's encryption model | For direct shares, the owner and recipients. For sales and rule-based access, two key services together can also decrypt the folder |
 | **Who knows your contacts** | The company keeps the list | When you share, Stellar only shows a one-time address, never who it belongs to. Buying is public: it shows the buyer's account |
 | **Whether a file was changed** | You trust the company's log | The folder's fingerprint is on Stellar, so a swapped file doesn't match |
 | **What an assistant can do** | Often anything in your account | One job, in the folders you agreed to, for ten minutes. The contract refuses the rest |
@@ -29,8 +29,8 @@ It's for people who send documents, freelancers who deliver work, and anyone who
 - **Say it instead of clicking.** The assistant runs in your browser, shows its plan, and acts only after you agree.
 - **Share in private.** Everyone gets in under a one-time address. Stellar shows that somebody has access, but not who. Buying a file or taking over a folder does show the account.
 - **Sell a file for 2 USDC.** Paying and getting in are one transaction, and co-authors get their share in it.
-- **Sell to AI agents.** They pay at the same link with x402 and need no account here.
-- **Ask for a file.** The other person uploads it, and it arrives in your drive encrypted.
+- **Sell to AI agents.** Agents can pay through a single-seller link using x402 without a Meridio account.
+- **Request a file.** Send a request to a Meridio username. Only that person can use the upload link to send a file to your encrypted drive.
 - **See everyone who can open anything** on one page, and remove them with one tap.
 - **Check a copy.** Drop in a file you got back, and Meridio says which version it is.
 - **Sign in with your face,** MetaMask or a Stellar wallet. Link up to five to one account, so losing a phone isn't losing your drive.
@@ -88,39 +88,43 @@ flowchart LR
 | **he isn't on Meridio?** | The assistant says so and never guesses. You can send him a link that ends, and it opens without an account |
 | **the assistant misunderstands me?** | It shows its plan before it does anything. Once you agree, it gets a key for that one job, in those folders, for ten minutes. The contract refuses everything else |
 | **my time is up while everyone's asleep?** | Nothing has to run. Every opening asks the contract, and the contract looks at the date. From that minute on, the key services refuse |
-| **they saved a copy first?** | Nobody can take that back, and we say so in the app. They don't get new versions, because those have another key |
+| **they saved a copy first?** | Saved copies remain readable. For paid and token-based access, a saved key may also unlock updates until midnight UTC. See [key rotation limits](docs/security.md#known-and-accepted) |
 | **Meridio's server is down?** | Your browser finds the encrypted pieces through IPFS's public index, gets them from a Filecoin provider, and checks them against the hash on Stellar |
 | **a key service is down, or curious?** | Any two of the three are enough, and one alone can't open anything. We run all three for now, and [anyone can run one](docs/hosting.md#the-three-key-services) |
 | **a payment fails halfway?** | It can't. Money, everyone's share and access are one transaction, so all of it happens or nothing does |
 | **I lose my phone?** | Sign in with the same passkey on another device, or with any other passkey or wallet you linked |
 
-The AI runs in your browser, so there is no AI company and no API key behind it. Fixed rules read the commands, Whisper writes down speech, and MiniLM finds files by meaning.
+The assistant uses fixed rules to turn commands into plans for approval.
 
 [The design in detail](docs/design.md): passes, storage and what others can see.
 
 ## Try it
 
 1. Open [meridioapp.xyz](https://meridioapp.xyz), choose **Get your drive** and make a passkey. Chrome with Google Password Manager and Safari with iCloud Keychain both work.
-2. Make a folder, add a file, and make a link that ends in an hour. Open it in a private window. It needs no account.
+2. Create a folder called **Notes**, add a sample file, and make a link that ends in an hour. Open it in a private window. It needs no account.
 3. In the command bar, type *"sell my notes for 2 USDC"*. Check the plan and agree. **Activity** links to the transaction.
-4. Open the sale link with a second account. **Settings → Add test money** gives it USDC. Pay, and the file opens.
-5. Let an AI agent buy it too: `pnpm run agent <the sale link>`
+4. Open the sale link with a second account. Choose **Add test money** at checkout if needed. Pay, then open the folder.
+5. After installing dependencies, run `pnpm run agent <sale-link>` with the same single-seller link. The example agent uses test USDC and saves the files in `bought/`.
+
+## Built with
+
+Rust and Soroban for the Stellar contracts, React and TypeScript for the web app, and Filecoin for encrypted storage. Meridio uses WebAuthn passkeys for sign-in and x402 for agent payments. Whisper and MiniLM run in the browser for transcription and semantic search.
 
 ## On Stellar testnet
 
-Meridio runs on test networks only: Stellar's testnet, and Calibration for Filecoin. We reviewed the contracts ourselves and [list what we found](docs/security.md). Nobody independent has audited them.
+Meridio runs on Stellar testnet and Filecoin Calibration. The contracts have had an [internal security review](docs/security.md) and have yet to receive an independent audit.
 
-| Contract | Address |
-| --- | --- |
-| Drive: folders, people, teams, rules, sales | [`CAQABUTZ…B6MGTSST`](https://stellar.expert/explorer/testnet/contract/CAQABUTZZNCF3I2EMG3LVDYWNO7D664YBHBOEVBCKDW426Y3B6MGTSST) |
-| Directory: names and public keys | [`CBVE3ELR…MDRTVJLN`](https://stellar.expert/explorer/testnet/contract/CBVE3ELRCCIDZRA2FXV2GL25GQAXJBT5ON5K7QVGGZA323AZMDRTVJLN) |
-| Account: everyone has their own | code hash `6a273c72…d62d07` |
+### Contracts
 
-Transactions you can open:
+- [Drive contract](https://stellar.expert/explorer/testnet/contract/CAQABUTZZNCF3I2EMG3LVDYWNO7D664YBHBOEVBCKDW426Y3B6MGTSST) for folders, access rules and sales
+- [Directory contract](https://stellar.expert/explorer/testnet/contract/CBVE3ELRCCIDZRA2FXV2GL25GQAXJBT5ON5K7QVGGZA323AZMDRTVJLN) for usernames and public keys
+- Account contract for each user's passkeys, wallets and limited keys (code hash `6a273c72…d62d07`)
 
-- [The assistant shares a folder with its own limited key](https://stellar.expert/explorer/testnet/tx/5eb9072492cec697eae1a13b452786119ea41d374fef39bb0414a297c4c7069f)
-- [An AI agent pays 2 USDC over x402 and gets access](https://stellar.expert/explorer/testnet/tx/c36db8dfb4e69737775bcbe8bcfa65f985fdd40b363340f81b9ce0f9edc22350)
-- [A person pays 2 USDC and gets access](https://stellar.expert/explorer/testnet/tx/21d070a9d2a2d7da4c5f98747efe29e2d39700e9732db00dff6817712675c6f5)
+### Transactions
+
+- [Assistant shares a folder with a scoped key](https://stellar.expert/explorer/testnet/tx/5eb9072492cec697eae1a13b452786119ea41d374fef39bb0414a297c4c7069f)
+- [AI agent buys access for 2 USDC via x402](https://stellar.expert/explorer/testnet/tx/c36db8dfb4e69737775bcbe8bcfa65f985fdd40b363340f81b9ce0f9edc22350)
+- [User buys access for 2 USDC](https://stellar.expert/explorer/testnet/tx/21d070a9d2a2d7da4c5f98747efe29e2d39700e9732db00dff6817712675c6f5)
 - [A folder is shared](https://stellar.expert/explorer/testnet/tx/763b00bc167e085e7b4f55fd53a2bb4f64e873178e7dc972e2c9e95d06a18a84)
 - [A folder is shared with a team](https://stellar.expert/explorer/testnet/tx/afcd5d2a27c4bc1d4ec7c686bd9a42be462d54f37cb8f23bc0841f4f7d8e5cb1)
 - [Everyone is removed](https://stellar.expert/explorer/testnet/tx/c76ae71232a7955f1dd08ac84b646750b38358cd52010fac774b604ec3fda788)
@@ -129,7 +133,9 @@ Transactions you can open:
 - [MetaMask joins an account made with a passkey](https://stellar.expert/explorer/testnet/tx/029341a82df3d76441d979715c3b8e09750034b2a9ad39d02be3a28f259d3850)
 - [That MetaMask approves a payment of 1 USDC](https://stellar.expert/explorer/testnet/tx/7737c955f9652718f34b2c10dda2ea0b77fd0153941beb7eccb2a6de0b6aaa6a)
 
-## Run it
+<a name="run-it"></a>
+
+## How to run
 
 You need Node 24 or newer and pnpm 11.
 
@@ -139,7 +145,11 @@ pnpm run setup   # once: makes throwaway testnet accounts and keys
 pnpm dev         # http://localhost:5180
 ```
 
-This starts the website, the API and three key services, and uses the contracts above. To change the contracts you also need Rust and `stellar-cli` 30. `pnpm run contracts` publishes them.
+`pnpm run setup` fills in the local environment files with throwaway Stellar testnet credentials and key service secrets. The available settings are in the [API example](apps/api/.env.example) and [key service example](apps/keeper/.env.example).
+
+`pnpm dev` starts the website, API and three key services using the deployed Stellar testnet contracts above. A local setup stores encrypted blocks on disk. The hosted demo also copies them to Filecoin Calibration. See [Filecoin setup](docs/hosting.md#storage-on-filecoin) to enable replication locally.
+
+For contract verification, install Rust, the `wasm32v1-none` target and Stellar CLI 30. The demo uses the existing deployment. `pnpm run contracts` publishes a new deployment.
 
 ```bash
 pnpm test && pnpm typecheck

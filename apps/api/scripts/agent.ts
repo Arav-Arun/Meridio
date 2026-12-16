@@ -3,7 +3,7 @@
 //   pnpm run agent <sale link> [folder to save into]
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, join, parse, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { testnet } from "@meridio/core";
 import { Asset, BASE_FEE, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
@@ -41,6 +41,22 @@ export const payingFetch = (wallet: Keypair, most: number): typeof fetch =>
     spendControls: { maxAmountPerPayment: `$${most}`, allowedAssets: [{ network: NETWORK, asset: testnet.usdc, maxAmountPerPayment: String(most * UNITS) }] },
   }) as typeof fetch;
 
+/** Different folders and previous purchases can contain files with the same name. */
+export async function savePurchase(into: string, name: string, bytes: Uint8Array): Promise<string> {
+  const file = basename(name);
+  if (!file || file === "." || file === "..") throw new Error("Missing file name");
+  const { name: stem, ext } = parse(file);
+  for (let copy = 1; ; copy++) {
+    const path = join(into, copy === 1 ? file : `${stem} (${copy})${ext}`);
+    try {
+      await writeFile(path, bytes, { flag: "wx" });
+      return path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
+
 async function main(link: string, into: string): Promise<void> {
   const json = { headers: { accept: "application/json" } };
   const asked = await fetch(link, json);
@@ -62,9 +78,7 @@ async function main(link: string, into: string): Promise<void> {
   for (const { name, url, sha256 } of files) {
     const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
     if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`${name} isn't the file it should be`);
-    // Only the last part of a seller's file name is used, so it can't point anywhere else on this computer.
-    const path = join(into, basename(name));
-    await writeFile(path, bytes);
+    const path = await savePurchase(into, name, bytes);
     console.log(`Saved ${path}, and its fingerprint matches`);
   }
 }
