@@ -3,6 +3,7 @@ target/
 dist/
 test_snapshots/
 .data/
+bought/
 .env
 .env.*
 !.env.example
