@@ -97,9 +97,29 @@
 .landing-tech .landing-row {
   align-items: end;
   grid-template-columns: 1.3fr 1fr;
-  padding-bottom: var(--inset);
+  padding-block: var(--inset);
 }
 .landing-tech .landing-copy { margin-top: 0; }
+.landing-compared {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid var(--color-ink);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: left;
+}
+.landing-compared th, .landing-compared td {
+  padding: 17px clamp(14px, 2vw, 26px);
+  vertical-align: top;
+}
+.landing-compared tr > :first-child { width: 24%; padding-left: var(--inset); }
+.landing-compared tr > :nth-child(2) { width: 34%; border-inline: 1px solid var(--color-ink); }
+.landing-compared tbody tr { border-top: 1px solid var(--color-ink); }
+.landing-compared th { font-weight: 600; }
+.landing-compared tbody td:nth-child(2) { color: var(--color-muted); }
+.landing-compared tr > :last-child { font-weight: 550; background: var(--color-lilac); }
+.landing-compared tbody td { position: relative; padding-left: 52px; }
+.landing-compared svg { position: absolute; left: 24px; top: 21px; }
 .tech-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -112,7 +132,7 @@
   padding: clamp(24px, 2.4vw, 34px);
 }
 .landing-info { align-items: start; grid-template-columns: .8fr 1.2fr; }
-.uses-heading { padding: clamp(52px, 6.5vw, 92px) 20px clamp(32px, 4vw, 52px); text-align: center; }
+.uses-heading { padding: var(--inset) 20px; text-align: center; }
 .uses-heading .landing-copy { margin-inline: auto; text-wrap: balance; }
 .landing-uses ul, .landing-gallery-grid {
   display: grid;
@@ -189,10 +209,12 @@
 }
 .uses-ticket span { display: block; font-size: .75rem; font-weight: 500; }
 .uses-ticket p:last-child { padding: 10px 14px; }
-.landing-gallery > h2 { padding: clamp(52px, 6.5vw, 92px) var(--inset) clamp(28px, 3.4vw, 44px); }
+.landing-gallery > h2 { padding: var(--inset); }
 .landing-gallery figure { grid-column: span 3; background: var(--color-card); }
-.landing-gallery a {
+.landing-gallery figure button {
   display: block;
+  width: 100%;
+  cursor: zoom-in;
   padding: clamp(14px, 2.4vw, 34px);
   background: var(--color-lilac);
 }
@@ -202,7 +224,7 @@
   aspect-ratio: 16 / 10;
   border: 1px solid var(--color-ink);
 }
-.landing-gallery a:hover { background: var(--color-gold); }
+.landing-gallery figure button:hover { background: var(--color-gold); }
 .landing-gallery figcaption {
   border-top: 1px solid var(--color-ink);
   padding: 16px 18px 20px;
@@ -211,6 +233,25 @@
   color: var(--color-muted);
 }
 .landing-gallery strong { display: block; font-size: 1.0625rem; font-weight: 600; color: var(--color-ink); }
+.landing-enlarged {
+  width: min(1400px, 92vw, 140vh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  overflow: visible;
+  border: 1px solid var(--color-ink);
+  transform-origin: 0 0;
+}
+.landing-enlarged img { display: block; width: 100%; aspect-ratio: 16 / 10; }
+.landing-enlarged button {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  padding: 10px;
+  color: white;
+  background: var(--color-ink);
+}
+.landing-enlarged button:hover { color: var(--color-ink); background: var(--color-gold); }
 .landing-close {
   padding: clamp(60px, 7.5vw, 104px) 20px;
   text-align: center;
@@ -230,6 +271,15 @@
   .landing-uses li:nth-child(n), .landing-gallery figure { grid-column: 1 / -1; }
   .uses-scene { height: 360px; }
   .landing-copy { max-width: none; }
+}
+@media (max-width: 640px) {
+  .landing-compared thead { display: none; }
+  .landing-compared tbody tr { display: grid; }
+  .landing-compared tbody tr > :nth-child(n) { width: auto; padding: 14px 20px; border: 0; }
+  .landing-compared tbody tr > td { padding-left: 46px; }
+  .landing-compared tbody tr > :nth-child(2) { padding-top: 0; }
+  .landing-compared svg { left: 20px; top: 18px; }
+  .landing-compared td:nth-child(2) svg { top: 4px; }
 }
 @media (max-width: 560px) {
   .tech-grid { grid-template-columns: 1fr; }

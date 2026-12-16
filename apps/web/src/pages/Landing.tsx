@@ -1,6 +1,7 @@
-import { ArrowUp, ArrowUpRight, BadgeCheck, Clock3, FileText, FolderLock, Mic, Plus, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BadgeCheck, Check, Clock3, FileText, FolderLock, Mic, Plus, ShieldCheck, UserRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "wouter";
+import { Screenshots } from "../components/Screenshots.tsx";
 import { buttonClass, Chip, Wordmark } from "../components/ui.tsx";
 import { network, useApp } from "../lib/app.tsx";
 import { COMMANDS, USE_CASES } from "../lib/examples.ts";
@@ -16,17 +17,30 @@ const TECHNOLOGIES = [
   ["webauthn", "Passkeys", "Sign-in", "Your device signs approvals with a passkey. Your fingerprint or face stays on your device."],
 ] as const;
 
+const COMPARED = [
+  ["When access ends", "When you remember to remove them, or the company’s server does", "The contract on Stellar says no from the minute you chose, even if you’re offline"],
+  ["Who decides who gets in", "The company, in its own database", "A public contract that nobody can change, not even us"],
+  ["Where your files are", "With one company. If it closes your account, they’re gone", "With two independent providers on Filecoin. If our server is down, your browser gets them from there"],
+  ["Who can read them", "Usually the company too", "You, and the people you let in. They’re encrypted before they leave your device"],
+  ["Who knows your contacts", "The company keeps the list", "Stellar only shows a one-time address, never who it belongs to"],
+  ["Whether a file was changed", "You trust the company’s log", "The folder’s fingerprint is on Stellar, so a swapped file doesn’t match"],
+  ["What an assistant can do", "Often anything in your account", "One job, in the folders you agreed to, for ten minutes. The contract refuses the rest"],
+  ["Selling a file", "The platform takes the money and pays out later", "Payment, everyone’s share and access are one transaction"],
+] as const;
+
 const QUESTIONS = [
   ["Do I need a wallet, or any crypto?", "A passkey is enough. You can also use MetaMask or a Stellar wallet, and link several to one account. Meridio covers network fees. To try buying a file, choose “Add test money” in Settings."],
   ["How does my face open a Stellar account?", "Your device keeps a passkey, and your face unlocks it. That passkey owns a smart wallet on Stellar, so Stellar itself checks your approval. We never see your face or the key, and Apple or Google carries the passkey to your other devices."],
   ["What if I lose my phone?", "Sign in with the same passkey on another device, or with any other passkey or wallet you linked in Settings, and everything is there. You can also save a backup and a recovery key in Settings. They open your files even without your account. Lose all of it, and nobody can open your files, including us."],
   ["Can you read my files?", "Your device encrypts file names and contents before uploading them. Three key services each guard a part of the key, and none of them can open anything alone. For files you sell or open by a rule, two of them together can, so people get in while you’re offline. Meridio tells you before you agree."],
   ["Where are my files?", "Encrypted, with two storage providers on Filecoin and on our server. If our server is gone, your browser finds them through a public index and checks every piece against the hash on Stellar. The files themselves aren’t on a blockchain. This demo runs on test networks, so keep a copy of anything that matters."],
+  ["How does the assistant know who I mean?", "Everybody picks a name when they join, and a contract on Stellar makes sure nobody else can take it. “Dr Mehta” finds dr-mehta. People you already share with come first. If several match, it asks which one, and if nobody does, it says so. It warns you when you haven’t shared with somebody before. Someone who isn’t on Meridio can get a link instead."],
+  ["Which AI is it, and what does it see?", "It runs in your browser, so nothing you say or store is sent to an AI company. Fixed rules read your commands, which makes them predictable. Two small open models do the rest: Whisper turns speech into text, and MiniLM finds files by meaning. They’re downloaded once, when you first need them."],
   ["Can the assistant do something I didn’t ask for?", "It shows you the plan first. Once you agree, it gets a key that works for that one job in those folders, for ten minutes. If it tried anything else, the contract on Stellar would refuse. Paying and giving folders away always need your own passkey."],
   ["How does an AI agent buy a file?", "It opens the same sale link a person would. The link answers with the price using x402, an open way for programs to pay. The agent signs one payment, and the contract on Stellar takes the money and lets it in within one transaction. It needs no account here. A sale split between several people can only be bought on the page."],
   ["What happens when I remove someone?", "The key services stop giving them keys. They can keep any copies or keys they already saved, but they won’t get new versions."],
   ["Can others see who I share with?", "No. Everyone you share with gets in under a one-time address that only they can recognise. Stellar shows that somebody has access, what they can do and when it ends. Buying a file and taking over a folder do show both accounts."],
-  ["How is this different from an ordinary drive?", "Your device encrypts the files, and a contract on Stellar decides who gets in, so you don’t have to trust us with either. Anyone can check that the rules are kept, without seeing file names, contents or who you shared with."],
+  ["How is this different from an ordinary drive?", "An ordinary drive is one company: it holds your files, can usually read them, and decides who gets in. Here a contract on Stellar decides, and it ends access on time without anyone’s help. Two independent providers hold the encrypted files, so you aren’t stuck with one cloud. Nobody can change the rules afterwards, including us, and anyone can check that they’re kept."],
 ] as const;
 
 export function Landing() {
@@ -200,7 +214,7 @@ const UseCases = () => (
   <section id="uses" className="landing-uses">
     <div className="uses-heading">
       <Heading label="Use cases" title="For files people need" accent="only for a while" />
-      <p className="landing-copy">Say who a file is for and when that ends. Every sentence here works in the app.</p>
+      <p className="landing-copy">Say who a file is for and when that ends. Everybody picks one name on Stellar, like @lena, and no two people can have the same one.</p>
     </div>
     <ul>
       {USE_CASES.map(({ picture, title, say, ends, gets, then }) => (
@@ -225,9 +239,17 @@ function Technology() {
   return (
     <section id="stellar" className="landing-tech">
       <div className="landing-row">
-        <Heading label="Why Stellar" title="Private files." accent="Public rules." />
-        <p className="landing-copy">The rules live in a contract that nobody can change, not even us. Anyone can check them, and the files stay private. Meridio covers the fees.</p>
+        <Heading label="Why Stellar" title="Other drives ask for trust." accent="This one shows proof." />
+        <p className="landing-copy">Who may open a file, until when and for how much is written in a contract on Stellar. Anyone can check it, nobody can bend it, and your files stay private.</p>
       </div>
+      <table className="landing-compared">
+        <thead><tr><td /><th scope="col">An ordinary drive</th><th scope="col">Meridio</th></tr></thead>
+        <tbody>
+          {COMPARED.map(([what, ordinary, meridio]) => (
+            <tr key={what}><th scope="row">{what}</th><td><X size={17} aria-hidden />{ordinary}</td><td><Check size={17} aria-hidden />{meridio}</td></tr>
+          ))}
+        </tbody>
+      </table>
       <div className="tech-grid">
         {TECHNOLOGIES.map(([logo, name, lead, detail]) => (
           <article key={logo}>
@@ -251,38 +273,11 @@ function Technology() {
   );
 }
 
-const SCREENSHOTS = [
-  ["drive", "Your drive", "Folders, files, and a reminder before somebody’s access ends."],
-  ["share", "Share with a person, a team or a link", "Choose what they can do and when it ends."],
-  ["assistant", "Agree to what the assistant does", "It shows its plan, and what its key can’t do."],
-  ["access", "See who can open what", "End it early or give them another week."],
-  ["history", "Check a copy", "Find out which version you were sent."],
-  ["team", "Share with a team", "People who join or leave get or lose its folders."],
-  ["sell", "Sell a folder", "Split the price with whoever helped."],
-  ["buy", "Buy with USDC", "Payment and access happen in one step on Stellar."],
-] as const;
-
-const Screenshots = () => (
-  <section id="screenshots" className="landing-gallery" aria-labelledby="screenshots-heading">
-    <h2 id="screenshots-heading">Inside Meridio</h2>
-    <div className="landing-gallery-grid">
-      {SCREENSHOTS.map(([file, title, detail]) => (
-        <figure key={file}>
-          <a href={`/screenshots/${file}.webp`} target="_blank" rel="noreferrer">
-            <img src={`/screenshots/${file}.webp`} alt={`Screenshot: ${title}`} loading="lazy" decoding="async" />
-          </a>
-          <figcaption><strong>{title}</strong>{detail}</figcaption>
-        </figure>
-      ))}
-    </div>
-  </section>
-);
-
 function Questions() {
   const [open, setOpen] = useState<number | null>(0);
   return (
     <section id="questions" className="landing-row landing-info">
-      <Heading label="FAQ" title="Common" accent="questions" />
+      <Heading label="FAQ" title="Hard questions," accent="straight answers" />
       <div className="divide-y divide-line">
         {QUESTIONS.map(([question, answer], index) => (
           <div key={question}>

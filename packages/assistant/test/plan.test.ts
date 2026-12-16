@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AccessList, Branch, FileEntry, Folder, Limit, SharedThing } from "@meridio/core";
+import { type AccessList, type Branch, DriveError, type FileEntry, type Folder, type Limit, type Person, type SharedThing } from "@meridio/core";
 import type { Intent } from "../src/intent.ts";
 import { Library } from "../src/library.ts";
 import { prepare, type World } from "../src/plan.ts";
@@ -51,6 +51,35 @@ test("sharing finds the person among those already known", async () => {
   const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: NOW + 3600 }, await world());
   assert.equal(plan.kind, "confirm");
   assert.equal(plan.kind === "confirm" && plan.title, "Share with rahul");
+});
+
+/** What happens when somebody shares the marksheet with `who`, and `friends` already have access to something. */
+async function sharedWith(who: string, friends: string[], findPerson: (name: string) => Promise<Person>): Promise<string> {
+  const plain = await world();
+  const members = friends.map((name) => ({ ...access.members[0]!, account: `C${name}`, label: name }));
+  const drive = { ...plain.drive, findPerson, sharedThings: async () => [{ ...things[0]!, access: { ...access, members } }] };
+  const plan = await prepare({ do: "share", what: "marksheet", people: [who], role: "viewer", until: null }, { ...plain, drive } as unknown as World);
+  if (plan.kind === "ask") return [plan.question, ...plan.choices].join(" | ");
+  return plan.kind === "confirm" ? [plan.title, ...plan.notes.slice(1)].join(" | ") : plan.kind;
+}
+const registered = async (name: string): Promise<Person> => ({ account: "CNEW", name });
+const unknown = async (): Promise<Person> => Promise.reject(new DriveError("no-such-person", ""));
+
+test("somebody new is found by the one name they have on Stellar, with a warning", async () => {
+  assert.equal(await sharedWith("dr mehta", [], registered), "Share with dr-mehta | You haven’t shared with dr-mehta before. Check that this is the right person.");
+});
+
+test("somebody you share with already comes before a stranger with the plain name", async () => {
+  assert.equal(await sharedWith("dr mehta", ["dr-mehta-pune"], registered), "Share with dr-mehta-pune");
+});
+
+test("asks which one when several people you know match", async () => {
+  assert.equal(await sharedWith("dr mehta", ["dr-mehta-pune", "dr-mehta-delhi"], registered), "Which dr mehta? | dr-mehta-pune | dr-mehta-delhi");
+});
+
+test("never makes somebody up", async () => {
+  assert.equal(await sharedWith("dr mehta", ["rahul"], unknown), "Nobody on Meridio is called dr mehta. What’s their Meridio name? | rahul");
+  await assert.rejects(sharedWith("dr mehta", [], async () => Promise.reject(new Error("offline"))), /offline/);
 });
 
 type Asked = { limit?: Limit; calls: [string, ...unknown[]][] };

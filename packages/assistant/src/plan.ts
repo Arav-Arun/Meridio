@@ -2,7 +2,7 @@
 // change something carries a `run`, and the screen calls it only after the person agreed. `run` then works with a key
 // that Stellar limits to exactly the folders and actions on the plan.
 
-import { type Branch, canChangeEnd, type Drive, type FileEntry, type Folder, formatAmount, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
+import { type Branch, canChangeEnd, type Drive, type FileEntry, type Folder, formatAmount, isDriveError, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
 import { labelFor } from "./group.ts";
 import { EVERYTHING, type Intent, THIS } from "./intent.ts";
 import type { Entry, Hit, Library } from "./library.ts";
@@ -619,7 +619,11 @@ async function recipient(said: string, known: Person[], { drive, branches }: Wor
   if (friends.length > 1) return { question: `Which ${said}?`, choices: friends.map(nameOf) };
   const team = teams.find((folder) => folder.name.toLowerCase() === said.replace(/^the /, ""));
   if (team) return { who: team };
-  const person = await drive.findPerson(name).catch(() => undefined);
+  const person = await drive.findPerson(name).catch((error: unknown) => {
+    // No answer from Stellar is not the same as nobody having that name.
+    if (isDriveError(error) && error.code === "no-such-person") return undefined;
+    throw error;
+  });
   if (person) return { who: person };
   return { question: `Nobody on Meridio is called ${said}. What’s their Meridio name?`, choices: known.slice(0, MAX_GUESSES).map(nameOf) };
 }

@@ -1,6 +1,6 @@
 # Meridio
 
-**The private drive you can just talk to.** Say *"share my flat application with Lena until Friday"*. Your device encrypts the files, a contract on Stellar lets Lena in, and on Friday her access ends by itself.
+**The private drive you can just talk to.** Say *"share my flat application with @lena until Friday"*. Your device encrypts the files, a contract on Stellar lets Lena in, and on Friday her access ends by itself.
 
 ![Meridio's front page](docs/images/landing.webp)
 
@@ -8,11 +8,18 @@
 
 Files that matter have to leave our hands: an ID for a landlord, scans for a doctor, a contract for a client. Today we send a copy or a link. The copy stays in somebody's inbox, the link works for years, and the drive company can read all of it.
 
-Meridio gives **access that ends** instead of copies:
+Meridio gives **access that ends** instead of copies. Who may open a file, until when and for how much is a rule in a contract on **Stellar**.
 
-- The files are encrypted before they leave your device. We can't read them.
-- Who may open them, until when and for how much is a rule on **Stellar**. Nobody has to trust our server to keep it.
-- Encrypted copies are with two independent providers on Filecoin, so your files open even when our server is down.
+| | An ordinary drive | Meridio |
+| --- | --- | --- |
+| **When access ends** | When you remember to remove them, or the company's server does | The contract on Stellar says no from the minute you chose, even if you're offline |
+| **Who decides who gets in** | The company, in its own database | A public contract that nobody can change, not even us |
+| **Where your files are** | With one company. If it closes your account, they're gone | With two independent providers on Filecoin. If our server is down, your browser gets them from there |
+| **Who can read them** | Usually the company too | You, and the people you let in. They're encrypted before they leave your device |
+| **Who knows your contacts** | The company keeps the list | Stellar only shows a one-time address, never who it belongs to |
+| **Whether a file was changed** | You trust the company's log | The folder's fingerprint is on Stellar, so a swapped file doesn't match |
+| **What an assistant can do** | Often anything in your account | One job, in the folders you agreed to, for ten minutes. The contract refuses the rest |
+| **Selling a file** | The platform takes the money and pays out later | Payment, everyone's share and access are one transaction |
 
 It's for people who send documents, freelancers who deliver work, and anyone who sells files to people or to AI agents.
 
@@ -72,6 +79,22 @@ flowchart LR
 2. **Lena gets a pass** that holds half of the key. The other half is split between three key services.
 3. **To open the folder,** her device asks them. Each asks the contract first, and any two are enough. None of them can open anything alone, and neither can we.
 4. **When her time ends,** the services refuse her, and later versions use a new key.
+
+## The hard parts, and how Meridio handles them
+
+| What if… | What happens |
+| --- | --- |
+| **there are several people called Mehta?** | Everybody picks one name when they join, and a contract on Stellar keeps it theirs. "Dr Mehta" finds `dr-mehta`. People you already share with come first. If several match, the assistant asks which one, and it warns you about anyone you haven't shared with before |
+| **he isn't on Meridio?** | The assistant says so and never guesses. You can send him a link that ends, and it opens without an account |
+| **the assistant misunderstands me?** | It shows its plan before it does anything. Once you agree, it gets a key for that one job, in those folders, for ten minutes. The contract refuses everything else |
+| **my time is up while everyone's asleep?** | Nothing has to run. Every opening asks the contract, and the contract looks at the date. From that minute on, the key services refuse |
+| **they saved a copy first?** | Nobody can take that back, and we say so in the app. They don't get new versions, because those have another key |
+| **Meridio's server is down?** | Your browser finds the encrypted pieces through IPFS's public index, gets them from a Filecoin provider, and checks them against the hash on Stellar |
+| **a key service is down, or curious?** | Any two of the three are enough, and one alone can't open anything. We run all three for now, and [anyone can run one](docs/hosting.md#the-three-key-services) |
+| **a payment fails halfway?** | It can't. Money, everyone's share and access are one transaction, so all of it happens or nothing does |
+| **I lose my phone?** | Sign in with the same passkey on another device, or with any other passkey or wallet you linked |
+
+The AI runs in your browser, so there is no AI company and no API key behind it. Fixed rules read the commands, Whisper writes down speech, and MiniLM finds files by meaning.
 
 [The design in detail](docs/design.md): passes, storage and what others can see.
 
