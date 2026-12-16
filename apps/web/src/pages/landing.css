@@ -191,13 +191,11 @@
 .uses-ticket p:last-child { padding: 10px 14px; }
 .landing-gallery > h2 { padding: clamp(52px, 6.5vw, 92px) var(--inset) clamp(28px, 3.4vw, 44px); }
 .landing-gallery figure { grid-column: span 3; background: var(--color-card); }
-.landing-gallery figure:first-child { grid-column: 1 / -1; }
 .landing-gallery a {
   display: block;
   padding: clamp(14px, 2.4vw, 34px);
   background: var(--color-lilac);
 }
-.landing-gallery figure:first-child a { padding-inline: clamp(14px, 9vw, 130px); }
 .landing-gallery img {
   display: block;
   width: 100%;

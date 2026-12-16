@@ -256,7 +256,6 @@ const SCREENSHOTS = [
   ["share", "Share with a person, a team or a link", "Choose what they can do and when it ends."],
   ["assistant", "Agree to what the assistant does", "It shows its plan, and what its key can’t do."],
   ["access", "See who can open what", "End it early or give them another week."],
-  ["request", "Ask for a file", "They add it from a link, encrypted before it leaves their device."],
   ["history", "Check a copy", "Find out which version you were sent."],
   ["team", "Share with a team", "People who join or leave get or lose its folders."],
   ["sell", "Sell a folder", "Split the price with whoever helped."],

@@ -2,8 +2,6 @@
 
 **The private drive you can just talk to.** Say *"share my flat application with Lena until Friday"*. Your device encrypts the files, a contract on Stellar lets Lena in, and on Friday her access ends by itself.
 
-[**Open the app**](https://meridioapp.xyz) · [How it uses Stellar](#how-it-uses-stellar) · [Contracts and transactions](#on-stellar-testnet) · [Run it](#run-it)
-
 ![Meridio's front page](docs/images/landing.webp)
 
 ## The idea
@@ -75,7 +73,7 @@ flowchart LR
 3. **To open the folder,** her device asks them. Each asks the contract first, and any two are enough. None of them can open anything alone, and neither can we.
 4. **When her time ends,** the services refuse her, and later versions use a new key.
 
-[The design in detail](docs/design.md): passes, storage, what others can see, and the limits.
+[The design in detail](docs/design.md): passes, storage and what others can see.
 
 ## Try it
 
@@ -138,16 +136,6 @@ pnpm --filter @meridio/api run live  # four whole stories with new people on tes
 | [`apps/keeper`](apps/keeper/src) | One key service. It has a secret and asks Stellar, so anybody can run one |
 | [`apps/api`](apps/api/src) | Pays fees, stores encrypted blocks, sends them to Filecoin, sells to AI agents |
 | [`apps/web`](apps/web/src) | The website |
-
-## What isn't finished
-
-- **It runs on test networks,** for Stellar and for Filecoin. Keep another copy of anything you need.
-- **No independent audit.** We [reviewed it ourselves](docs/security.md), fixed eleven problems, and each has a test.
-- **We run all three key services today.** They protect you from us only once other people run two of them.
-- **MetaMask and Stellar wallets** were tested with keys in code, not yet with the real browser extensions.
-- **Removing somebody can't take back** what they already saved.
-
-[All the limits](docs/design.md#limits)
 
 ## License
 

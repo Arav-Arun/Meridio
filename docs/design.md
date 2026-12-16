@@ -1,6 +1,6 @@
 # How Meridio is designed
 
-The [README](../README.md) has the short version. This is how the parts work, what others can see, and where the limits are.
+The [README](../README.md) has the short version. This is how the parts work, and what others can see.
 
 ## One-time passes
 
@@ -52,34 +52,3 @@ A blockchain is the wrong place for a file, because every node would have to kee
 | The providers on Filecoin | Encrypted blocks, and which ones arrived together. Your IP address only if your browser has to fetch from them, and then the public index sees which block it looked for |
 | Meridio's server | Encrypted blocks and visitors' IP addresses. It can open what is on sale to AI agents, through a pass that the owner can see and take away |
 | The Stellar server your browser asks | Which folders and addresses your browser looks up, and your IP address |
-
-## Limits
-
-**Access**
-
-- Someone who saved a copy or a key keeps it. Removing them stops the key services, and later versions use another key.
-- Any two key services together can open what you sell or open by a rule, so that buyers get in while you sleep. The app says so before you agree.
-- The key services protect you from us only when different people run them. Today we run all three. [Running one](hosting.md#the-three-key-services)
-- If two of them were gone, you could still open your own files, but people you shared with couldn't. Two of them working with somebody you removed could work out that folder's later keys.
-- Buying and taking over a folder are public, because money or ownership moves between accounts.
-- Somebody who watches closely can guess from timing who a new pass is for.
-
-**Accounts**
-
-- Every linked passkey and wallet has full control, so an account is as safe as the weakest one.
-- A wallet that has its own drive can't be linked to another one.
-- Lose every linked passkey and wallet, and the account is gone. A backup and its recovery key still open the files.
-- Nobody can change the contracts after they're published. A new version means new addresses and an empty drive.
-
-**Storage**
-
-- Providers keep files for as long as our wallet pays them. On Filecoin's test network they promise nothing. Moving to the main network is a change of settings.
-- A block from the last ten minutes may only be on our server, and the public index can take an hour more to list it.
-- The hosted app takes files up to 256 MB, and 512 MB a day from one visitor.
-
-**The app**
-
-- The assistant works only in folders you own. Inside somebody else's, Stellar couldn't hold it to the plan.
-- Reminders show up in the app. There are no emails or phone notifications.
-- An AI agent can't buy a sale that is split between several people, because an x402 payment has one receiver.
-- The two models come from Hugging Face the first time you use them, so Hugging Face sees that download and nothing else.
