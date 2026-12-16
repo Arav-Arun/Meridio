@@ -29,6 +29,7 @@ says("was my contract changed?", { do: "check", what: "contract" });
 says("create a folder called Taxes and share it with rahul", { do: "create", name: "Taxes" }, { do: "share", what: "Taxes", people: ["rahul"], ...viewer });
 says("transfer ownership of the design folder to priya", { do: "give", what: "design folder", person: "priya" });
 says("delete my old drafts", { do: "delete", what: "old drafts" });
+says("Ask Rahul for his photo ID", { do: "request", name: "Photo ID", person: "rahul", until: null });
 says("where is my passport scan", { do: "find", what: "passport scan" });
 says("sell my photos for 5 xlm", { do: "sell", what: "photos", price: "5", token: "XLM", days: 0 });
 says("Ask Rahul for his ID by Friday", { do: "request", name: "ID", person: "rahul", until: at(12, 18) });

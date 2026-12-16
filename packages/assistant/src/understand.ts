@@ -123,10 +123,11 @@ function roleOf(word = ""): ShareTerms["role"] {
   return /^(?:manage|full)/.test(word) ? "manager" : "viewer";
 }
 
-/** A name the way the person typed it. One typed without any capitals, or spoken, gets one at the start. */
+/** A name the way the person typed it, starting with a capital. */
 function asWritten(name: string, said: string): string {
   const words = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // Whole words only, or the "id" in "my ID by Friday" would be found in "Friday".
   const typed = [...said.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, "giu"))].at(-1)?.[0] ?? name;
-  return typed === typed.toLowerCase() ? typed.charAt(0).toUpperCase() + typed.slice(1) : typed;
+  // "photo ID" starts with a capital too, but names such as "iPhone" keep theirs.
+  return /^\p{Ll}+(?!\p{L})/u.test(typed) ? typed.charAt(0).toUpperCase() + typed.slice(1) : typed;
 }

@@ -16,6 +16,8 @@ export const ownerSigner = (): Promise<OwnerSigner> => loadSigner(store);
 
 const MAX_RECEIPTS = 50;
 const TRY_AGAIN_MS = 4000;
+/** Reading what this browser saved takes a moment. Much longer means another tab is holding on to it. */
+const TOO_LONG_MS = 10_000;
 
 /** Runs when somebody signs out, so nothing of theirs stays on the device. */
 const onSignOut = new Set<() => Promise<void>>();
@@ -47,14 +49,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // A bad connection doesn't mean signed out, so the session is kept and tried again.
   useEffect(() => {
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const held = setTimeout(() => setWaitingFor(new Error("Another Meridio tab may be holding your sign-in. Close the other Meridio tabs, then reload this one.")), TOO_LONG_MS);
     const restore = () =>
-      drive.restore().then(setMe, (error: unknown) => {
-        if (!willPass(error)) return setMe(null);
-        setWaitingFor(error);
-        retry = setTimeout(restore, TRY_AGAIN_MS);
-      });
+      drive
+        .restore()
+        .finally(() => clearTimeout(held))
+        .then(setMe, (error: unknown) => {
+          if (!willPass(error)) return setMe(null);
+          setWaitingFor(error);
+          retry = setTimeout(restore, TRY_AGAIN_MS);
+        });
     void restore();
-    return () => clearTimeout(retry);
+    return () => {
+      clearTimeout(held);
+      clearTimeout(retry);
+    };
   }, []);
   useEffect(
     () =>
