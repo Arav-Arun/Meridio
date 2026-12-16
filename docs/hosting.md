@@ -1,38 +1,17 @@
-# Hosting
+# Running it yourself
 
-| Part | Where it runs |
-| --- | --- |
-| Website | Vercel, project `meridio`, root `apps/web`, at `meridioapp.xyz` |
-| API, and the first key service at `/keeper` | Fly, app `meridio-api`, one machine with a volume |
-| Second and third key service | Vercel, projects `meridio-keeper-2` and `meridio-keeper-3`, root `apps/keeper` |
-
-A push to `main` deploys all of them: Vercel builds its three projects, and [a workflow](../.github/workflows/deploy-api.yml) deploys the API with the `FLY_API_TOKEN` from GitHub's secrets. Then check the result:
-
-```sh
-pnpm run check:deployment
-```
-
-It reads the website, its browser policies, the API, the live updates and all three key services.
+Meridio has three parts: a website, an API, and three key services. The website is static files, so any host works. The API needs one machine with a disk, and [`fly.toml`](../apps/api/fly.toml) and the [Dockerfile](../apps/api/Dockerfile) describe ours.
 
 ## Settings
 
-[`apps/api/.env.example`](../apps/api/.env.example) lists what the API reads. `pnpm run setup` makes the secrets for a local copy. For Fly, set `RELAYER_SECRETS`, `DEPLOYER_SECRET`, `SHOP_KEY`, `KEEPER_KEY` and the three `FILECOIN_` ones with `fly secrets set`, and everything else in [`fly.toml`](../apps/api/fly.toml).
+[`apps/api/.env.example`](../apps/api/.env.example) lists what the API reads, and `pnpm run setup` makes the secrets.
 
 - Keep a copy of the secrets. A new `DEPLOYER_SECRET` loses track of every account, and a new `SHOP_KEY` closes everything on sale to AI agents.
-- Local and hosted servers need different `RELAYER_SECRETS`, because two servers sending from one account get in each other's way.
+- Give each server its own `RELAYER_SECRETS`, because two servers sending from one account get in each other's way.
 - Run one API machine only. Limits and live updates are in its memory.
-- To host under other addresses, set `VITE_API_URL` and `VITE_DEPLOYER` (the public address) for the website, and change `connect-src` in [`apps/web/vercel.json`](../apps/web/vercel.json). Passkeys belong to a web address, so people can't take theirs to another one.
+- For other addresses, set `VITE_API_URL` and `VITE_DEPLOYER` (the public address) for the website, and change `connect-src` in [`apps/web/vercel.json`](../apps/web/vercel.json). Passkeys belong to a web address, so people can't take theirs to another one.
 
-## Backups
-
-Fly copies the volume once a day and keeps each copy for 14 days. Before a risky change, make one by hand:
-
-```sh
-flyctl volumes list --app meridio-api
-flyctl volumes snapshots create <volume id> --app meridio-api
-```
-
-`flyctl volumes create meridio_data --snapshot-id <snapshot id> --size 3 --app meridio-api` makes a new volume from a copy. It has the encrypted blocks, not the secrets.
+`pnpm run check:deployment <website> <API>` checks the result without an account.
 
 ## The three key services
 
