@@ -89,8 +89,32 @@ test("asks which one when several people you know match", async () => {
 });
 
 test("never makes somebody up", async () => {
-  assert.equal(await sharedWith("dr mehta", ["rahul"], unknown), "Nobody on Meridio is called dr mehta. What’s their Meridio name? | rahul");
+  assert.equal(await sharedWith("dr mehta", ["rahul"], unknown), "No Meridio account found for @dr-mehta. Check the spelling or enter another username.");
   await assert.rejects(sharedWith("dr mehta", [], async () => Promise.reject(new Error("offline"))), /offline/);
+});
+
+test("a missing username prompts for a correction before sharing the same file", async () => {
+  const there = await world();
+  const home = { ...branches[0]!, files: [file("logo", "meridio-logo.png")] };
+  there.branches = [home];
+  await there.library.sync(there.branches, "home");
+  there.drive.findPerson = async (name) => {
+    assert.equal(name, "raju");
+    return unknown();
+  };
+  const [intent] = understand("send raju the meridio logo");
+  const missing = await prepare(intent!, there);
+  assert(missing.kind === "ask" && missing.typed);
+  assert.match(missing.question, /No Meridio account found for @raju/);
+  const corrected = await prepare(missing.answer("@rahul"), there);
+  assert(corrected.kind === "confirm");
+  assert.equal(corrected.title, "Share with rahul");
+  assert.deepEqual(corrected.options.map(({ label }) => label), ["meridio-logo.png"]);
+});
+
+test("a similar contact is only a suggestion when a username is missing", async () => {
+  assert.equal(await sharedWith("raju", ["raju-pune"], unknown), "No Meridio account found for @raju. Check the spelling or enter another username. | raju-pune");
+  assert.match(await sharedWith("raju", ["raju-pune"], registered), /^Share with raju \|/);
 });
 
 type Asked = { limit?: Limit; calls: [string, ...unknown[]][] };

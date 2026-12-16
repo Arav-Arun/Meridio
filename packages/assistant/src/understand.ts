@@ -81,6 +81,8 @@ const READERS: Reader[] = [
   [/^(?:let|allow) (.+?) (?:to )?(see|view|open|read|edit|change|add to|manage) (.+)$/, ([, who, verb, what], ending) => ({ do: "share", what: thing(what), people: names(who), role: roleOf(verb), ...timed(ending) })],
   [/^give (.+?) (?:(view|read|edit|editor|write|manager?|full) )?access to (.+)$/, ([, who, verb, what], ending) => ({ do: "share", what: thing(what), people: names(who), role: roleOf(verb), ...timed(ending) })],
   [/^(?:share|send|give) (.+) (?:with|to) (.+?)(?: (?:as|so (?:they|he|she) can|and let them|to) (?:an? )?(view|viewer|read|edit|editors?|change|manage|managers?|viewers?))?$/, ([, what, who, verb], ending) => ({ do: "share", what: thing(what), people: names(who), role: roleOf(verb), ...timed(ending) })],
+  // Recipient first, as in “send Raju the logo” or “send @raju logo.png”.
+  [/^send (@?[a-z0-9]+(?:-[a-z0-9]+)*) ((?:the|my|our|an?) .+|this|it|\S+\.[a-z0-9]+)$/, ([, who, what], ending) => ({ do: "share", what: thing(what), people: names(who), role: "viewer", ...timed(ending) })],
 
   [/^rename (.+?) (?:to|as) ["']?(.+?)["']?$/, ([, what, name]) => ({ do: "rename", what: thing(what), name: name! })],
   [/^change the name of (.+?) to ["']?(.+?)["']?$/, ([, what, name]) => ({ do: "rename", what: thing(what), name: name! })],

@@ -1,7 +1,7 @@
 import { type Confirm, type Done, type Entry, type Hit, type Intent, type Plan, prepare, understand } from "@meridio/assistant";
 import { type Branch, type FileEntry, formatAmount } from "@meridio/core";
-import { Check, LoaderCircle, Mic, Search, ShieldCheck, Square } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Check, LoaderCircle, Mic, Search, Send, ShieldCheck, Square } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { drive, ownerSigner, useAction, useApp } from "../lib/app.tsx";
 import { useLibrary, library } from "../lib/assistant/library.ts";
@@ -117,11 +117,17 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
   return (
     <dialog ref={dialog} onClose={onClose} onClick={(event) => event.target === dialog.current && onClose()} aria-label="Search and commands"
       className="mx-auto mt-[min(12vh,7rem)] mb-auto w-[calc(100%-1.5rem)] max-w-2xl border border-ink bg-card p-0 text-ink">
-      <form onSubmit={(event: FormEvent) => (event.preventDefault(), text.trim() && ask(text))} className="flex items-center gap-2 border-b border-line py-2 pl-5 pr-2.5">
-        {busy ? <LoaderCircle size={19} className="shrink-0 animate-spin text-action" aria-label="Working" /> : <Search size={19} className="shrink-0 text-muted" aria-hidden />}
-        <input ref={box} autoFocus value={text} onChange={(event) => (setText(event.target.value), setStage(undefined))} placeholder="Share my project folder with the team until Friday" aria-label="Search, or tell Meridio what to do"
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && text.trim()) ask(text);
+      }} className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:pl-5 sm:pr-2.5">
+        <Search size={19} className="hidden shrink-0 text-muted sm:block" aria-hidden />
+        <input ref={box} autoFocus readOnly={busy} enterKeyHint="send" value={text} onChange={(event) => (setText(event.target.value), setStage(undefined))} placeholder="Share my project folder with the team until Friday" aria-label="Search, or tell Meridio what to do"
           className="min-h-12 min-w-0 flex-1 bg-transparent px-2 text-[17px] outline-none placeholder:text-muted/60" />
         <VoiceButton onWords={ask} />
+        <Button type="submit" variant="primary" className="min-h-11 shrink-0 max-sm:px-3" disabled={!text.trim()} busy={busy} title="Send to Meridio (Enter)">
+          {!busy && <Send size={16} className="hidden sm:block" aria-hidden />}Send
+        </Button>
       </form>
       <div className="flex max-h-[65dvh] flex-col gap-4 overflow-y-auto p-4 sm:p-5" aria-live="polite">
         <ErrorNote error={error ?? unreadable} />
@@ -134,7 +140,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         )}
-        {!stage && text && (hits.length > 0 ? <Hits hits={hits} onOpen={openEntry} /> : !busy && <p className="px-1 text-sm text-muted">Press Enter to ask Meridio.</p>)}
+        {!stage && text && (hits.length > 0 ? <Hits hits={hits} onOpen={openEntry} /> : !busy && <p className="px-1 text-sm text-muted">Select Send or press Enter to ask Meridio.</p>)}
         {stage && "plan" in stage && (
           <PlanView plan={stage.plan} busy={busy} onOpen={openEntry} onFile={setFile}
             onAnswer={(intent) => void run(() => plan([intent, ...stage.next]))} onAsk={ask} onAgree={(confirm, chosen) => agree(confirm, chosen, stage.next)} onCancel={() => setStage(undefined)} />
@@ -215,7 +221,7 @@ function PlanView({ plan, busy, onOpen, onFile, onAnswer, onAsk, onAgree, onCanc
         </ul>
       );
     case "ask":
-      return <Question plan={plan} onAnswer={onAnswer} />;
+      return <Question key={plan.question} plan={plan} onAnswer={onAnswer} />;
     case "confirm":
       return <ConfirmView key={plan.title} plan={plan} busy={busy} onAgree={onAgree} onCancel={onCancel} />;
   }
@@ -290,7 +296,7 @@ function VoiceButton({ onWords }: { onWords: (words: string) => void }) {
   const status = recording ? "Listening" : error instanceof Error ? error.message : downloaded !== undefined && downloaded < 1 ? `Getting the voice model, ${Math.round(downloaded * 100)}%` : busy ? "Writing it down" : "";
   return (
     <span className="flex shrink-0 items-center gap-2">
-      <span role="status" className="max-w-40 text-right text-[13px] text-muted">{status}</span>
+      <span role="status" className="max-w-24 text-right text-[13px] text-muted empty:hidden sm:max-w-40">{status}</span>
       <button type="button" onClick={recording ? recording.stop : listen} disabled={busy && !recording} aria-label={recording ? "Stop listening" : "Speak"} title={recording ? "Stop listening" : "Speak"}
         className={cx("grid size-11 place-items-center", recording ? "animate-pulse bg-gold text-ink" : "text-muted hover:bg-paper hover:text-ink")}>
         {recording ? <Square size={16} aria-hidden /> : busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden /> : <Mic size={19} aria-hidden />}

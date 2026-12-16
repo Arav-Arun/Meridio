@@ -627,20 +627,25 @@ async function recipient(said: string, known: Person[], { drive, branches }: Wor
     if (teams.length === 0) return { question: "You don’t have a team yet. Who should get it?", choices: [] };
     return { question: "Which team?", choices: teams.map(({ name }) => `${name.replace(/ team$/i, "")} team`) };
   }
-  const name = said.replace(/^the /, "").replace(/\s+/g, "-");
-  // Somebody already known comes first: a stranger may have taken the plain name.
-  const friends = known.filter((person) => person.name === name || person.name?.startsWith(`${name}-`));
-  if (friends.length === 1) return { who: friends[0]! };
-  if (friends.length > 1) return { question: `Which ${said}?`, choices: friends.map(nameOf) };
-  const team = teams.find((folder) => folder.name.toLowerCase() === said.replace(/^the /, ""));
-  if (team) return { who: team };
+  const name = said.replace(/^@|^the /, "").replace(/\s+/g, "-");
+  // A username like "raju" must never silently resolve to "raju-pune" or a team.
+  const exact = known.find((person) => person.name === name);
+  if (exact) return { who: exact };
+  const similar = known.filter((person) => person.name?.startsWith(`${name}-`));
+  if (said.includes(" ")) {
+    // Spoken names such as "Dr Mehta" can refer to an existing contact.
+    if (similar.length === 1) return { who: similar[0]! };
+    if (similar.length > 1) return { question: `Which ${said}?`, choices: similar.map(nameOf) };
+    const team = teams.find((folder) => folder.name.toLowerCase() === said.replace(/^the /, ""));
+    if (team) return { who: team };
+  }
   const person = await drive.findPerson(name).catch((error: unknown) => {
     // No answer from Stellar is not the same as nobody having that name.
     if (isDriveError(error) && error.code === "no-such-person") return undefined;
     throw error;
   });
   if (person) return { who: person };
-  return { question: `Nobody on Meridio is called ${said}. What’s their Meridio name?`, choices: known.slice(0, MAX_GUESSES).map(nameOf) };
+  return { question: `No Meridio account found for @${name}. Check the spelling or enter another username.`, choices: similar.slice(0, MAX_GUESSES).map(nameOf) };
 }
 
 function membersCalled(members: Member[], people: string[], ended = false): Member[] {

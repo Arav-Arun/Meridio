@@ -7,6 +7,9 @@ const at = (month: number, day: number) => Math.floor(new Date(2026, month - 1, 
 const says = (text: string, ...intents: unknown[]) => test(text, () => assert.deepEqual(understand(text, now), intents));
 const viewer = { role: "viewer", until: null };
 
+says("send raju the meridio logo", { do: "share", what: "meridio logo", people: ["raju"], ...viewer });
+says("Send @raju meridio-logo.png until Friday", { do: "share", what: "meridio-logo.png", people: ["raju"], role: "viewer", until: at(12, 18) });
+says("Send the Meridio logo to Raju", { do: "share", what: "meridio logo", people: ["raju"], ...viewer });
 says("Find my internship offer letter and share it with Rahul", { do: "share", what: "internship offer letter", people: ["rahul"], ...viewer });
 says("Share my project folder with the team until Friday", { do: "share", what: "project folder", people: ["the team"], role: "viewer", until: at(12, 18) });
 says("Revoke everyone's access to my financial documents", { do: "revoke", what: "financial documents", people: [] });
