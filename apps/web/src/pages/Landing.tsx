@@ -1,6 +1,7 @@
 import { ArrowUp, ArrowUpRight, BadgeCheck, Check, Clock3, FileText, FolderLock, Mic, Plus, ShieldCheck, UserRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "wouter";
+import { AccessReceipt } from "../components/AccessReceipt.tsx";
 import { Screenshots } from "../components/Screenshots.tsx";
 import { buttonClass, Chip, Wordmark } from "../components/ui.tsx";
 import { network, useApp } from "../lib/app.tsx";
@@ -12,7 +13,7 @@ import "./landing.css";
 /** Marks from Simple Icons and cryptocurrency-icons, used to identify the technologies in Meridio. */
 const TECHNOLOGIES = [
   ["stellar", "Stellar", "Access rules", "A smart contract decides which keys can open each folder, what they can do and when access ends. It never learns who you shared with."],
-  ["circle", "USDC by Circle", "Payments", "When a buyer pays, the same transaction splits the proceeds and grants access to the file."],
+  ["circle", "USDC by Circle", "Payments", "A single transaction pays the seller, splits proceeds with any collaborators and grants the buyer access."],
   ["filecoin", "Filecoin", "Storage", "Two independent providers keep your encrypted files, and prove to a contract every day that they still have them. Each piece is named by its IPFS address, so your browser notices a changed one."],
   ["webauthn", "Passkeys", "Sign-in", "Your device signs approvals with a passkey. Your fingerprint or face stays on your device."],
 ] as const;
@@ -21,7 +22,7 @@ const COMPARED = [
   ["When access ends", "When you remember to remove them, or the company’s server does", "The contract on Stellar says no from the minute you chose, even if you’re offline"],
   ["Who decides who gets in", "The company, in its own database", "A public contract that nobody can change, not even us"],
   ["Where your files are", "With one company. If it closes your account, they’re gone", "With two independent providers on Filecoin. If our server is down, your browser gets them from there"],
-  ["Who can read them", "Usually the company too", "You, and the people you let in. They’re encrypted before they leave your device"],
+  ["Who can read them", "Usually the company too", "Your device encrypts files first. For paid or rule-based access, two key services together can also decrypt them"],
   ["Who knows your contacts", "The company keeps the list", "When you share, Stellar only shows a one-time address, never who it belongs to. Buying is public"],
   ["Whether a file was changed", "You trust the company’s log", "The folder’s fingerprint is on Stellar, so a swapped file doesn’t match"],
   ["What an assistant can do", "Often anything in your account", "One job, in the folders you agreed to, for ten minutes. The contract refuses the rest"],
@@ -38,7 +39,7 @@ const QUESTIONS = [
   ["Which AI is it, and what does it see?", "It runs in your browser, so nothing you say or store is sent to an AI company. Fixed rules read your commands, which makes them predictable. Two small open models do the rest: Whisper turns speech into text, and MiniLM finds files by meaning. They’re downloaded once, when you first need them."],
   ["Can the assistant do something I didn’t ask for?", "It shows you the plan first. Once you agree, it gets a key that works for that one job in those folders, for ten minutes. If it tried anything else, the contract on Stellar would refuse. Paying and giving folders away always need your own passkey."],
   ["How does an AI agent buy a file?", "It opens the same sale link a person would. The link answers with the price using x402, an open way for programs to pay. The agent signs one payment, and the contract on Stellar takes the money and lets it in within one transaction. It needs no account here. A sale split between several people can only be bought on the page."],
-  ["What happens when I remove someone?", "The key services stop giving them keys. They can keep any copies or keys they already saved, but they won’t get new versions."],
+  ["What happens when I remove someone?", "Key services stop releasing keys to them. Saved copies remain readable. For paid or token-based access, a saved key may also open updates until midnight UTC."],
   ["Can others see who I share with?", "No. Everyone you share with gets in under a one-time address that only they can recognise. Stellar shows that somebody has access, what they can do and when it ends. Buying a file and taking over a folder do show both accounts."],
   ["How is this different from an ordinary drive?", "An ordinary drive is one company: it holds your files, can usually read them, and decides who gets in. Here a contract on Stellar decides, and it ends access on time without anyone’s help. Two independent providers hold the encrypted files, so you aren’t stuck with one cloud. Nobody can change the rules afterwards, including us, and anyone can check that they’re kept."],
 ] as const;
@@ -51,7 +52,7 @@ export function Landing() {
       <header className="absolute inset-x-0 top-0 z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Wordmark />
         <nav aria-label="On this page" className="flex items-center gap-7 text-[15px] font-medium">
-          <a href="#uses" className="max-sm:hidden hover:underline">Use cases</a>
+          <a href="#delivery" className="max-sm:hidden hover:underline">Client delivery</a>
           <a href="#stellar" className="max-sm:hidden hover:underline">Why Stellar</a>
           <a href="#how" className="max-sm:hidden hover:underline">How it works</a>
           <a href="#questions" className="max-sm:hidden hover:underline">Questions</a>
@@ -61,29 +62,33 @@ export function Landing() {
 
       <main>
         <section className="flex min-h-[max(100svh,52rem)] flex-col items-center bg-[#b7aaee] bg-[url(/hero.avif)] bg-cover bg-bottom bg-no-repeat max-sm:bg-[length:auto_32rem] px-5 pt-[clamp(5.75rem,11.5vh,9rem)] text-center">
-          <h1 className="max-w-4xl text-[clamp(2.75rem,min(7vw,9vh),5.5rem)] font-bold leading-[0.98] tracking-[-0.055em] text-balance">The private drive you can just talk to</h1>
-          <p className="mt-6 max-w-xl text-lg text-ink/80 text-balance">Your device encrypts your files. Choose who can open them and for how long. Stellar keeps track of the rules.</p>
+          <h1 className="max-w-4xl text-[clamp(2.75rem,min(7vw,9vh),5.5rem)] max-sm:text-[clamp(1.9rem,9.6vw,2.75rem)] font-bold leading-[0.98] tracking-[-0.055em] text-balance">Share drafts.<br />Get paid on delivery.</h1>
+          <p className="mt-6 max-w-xl text-lg text-ink/80 text-balance">An encrypted drive for freelancers and creators. Set a review deadline and release the final files when your client pays in USDC on Stellar testnet.</p>
           <div className="mt-8 flex w-full max-w-2xl items-center gap-3 bg-white border border-ink p-2 max-sm:flex-col max-sm:items-stretch">
             <TypedCommand />
             <Link href={start.href} className={buttonClass("primary", "min-h-12 shrink-0 px-6 text-[15px]")}>{start.label}</Link>
           </div>
+          <a href="#delivery" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold underline underline-offset-4">See a client delivery <ArrowUpRight size={15} aria-hidden /></a>
         </section>
 
         <div className="landing-content">
           <div className="landing-body">
-            <UseCases />
-            <Feature label="Sharing" title="Choose a role." accent="Set an end date." picture={<SharingExample />}>
-              Give Rahul an hour to read a draft or a week to help edit it. Try changing his invitation here. You can end access early from your drive.
+            <Feature id="delivery" label="01 · Review" title="Share a draft." accent="Set a deadline." picture={<SharingExample />}>
+              You’re designing a logo. Give your client, Rahul, a week to review the concepts. Share just the drafts folder and keep the source files private. Try changing his permissions here.
+            </Feature>
+            <Feature flip label="02 · Checkout" title="Price the final files." accent="Send one link." picture={<SalePicture />}>
+              Once Rahul approves a concept, put the original artwork and exports in a separate folder. Set a price in USDC and send the checkout link. If you worked with another creator, you can split the payment.
+            </Feature>
+            <Feature label="03 · Delivery" title="You get paid." accent="Your client gets the files." picture={<DeliveryExample />}>
+              One Stellar transaction sends you the payment and unlocks the files for Rahul, even if you’re offline. He can open them from his receipt. Select View on Stellar to verify this 2 USDC test purchase.
             </Feature>
             <Feature flip label="Assistant" title="Say what you need." accent="Check the plan." picture={<PlanPicture />}>
-              Tell Meridio which file to share and who should receive it. Review the file and recipient before you approve. You can also type your request.
+              Type or say a Meridio username like @rahul. A Stellar contract connects that name to the right account. Review the file, recipient and deadline before the assistant can share anything.
             </Feature>
-            <Feature label="Payments" title="Sell your notes." accent="Split the payment." picture={<SalePicture />}>
-              Set a price and send a link. When someone buys the file, your collaborators get paid and the buyer gets access. AI agents can pay at the same link. Try a different price to see each person’s share.
+            <Feature label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
+              A client sends back a proof with comments. Match it to the version you shared by checking the file on your device.
             </Feature>
-            <Feature flip label="History" title="Check a copy." accent="Find its version." picture={<HistoryPicture />}>
-              Got a rental agreement back by email? Compare it with the versions in your drive. Meridio checks the file on your device and tells you which version matches.
-            </Feature>
+            <UseCases />
             <Technology />
             <section id="how" className="landing-row landing-info">
               <Heading label="How it works" title="What happens" accent="to your file?" />
@@ -91,7 +96,7 @@ export function Landing() {
                 <Happens number={1} title="Your device encrypts it">File names and contents are encrypted before anything leaves your browser. Two providers on Filecoin keep the scrambled pieces.</Happens>
                 <Happens number={2} title="The folder key is split up">Your recipient gets one part in a one-time pass that only they can find. Three key services guard the rest, and any two are enough.</Happens>
                 <Happens number={3} title="Stellar checks access">When someone opens a file, each key service asks Stellar first and only then hands over its part.</Happens>
-                <Happens number={4} title="Access ends">The key changes when time runs out or you remove someone. Copies they already saved stay with them.</Happens>
+                <Happens number={4} title="Access ends">Key services stop releasing keys when access ends. Recipients can keep copies they already saved.</Happens>
               </ol>
             </section>
             <Screenshots />
@@ -99,7 +104,7 @@ export function Landing() {
           </div>
         </div>
         <section className="landing-close">
-          <h2>Ready to share your first folder?</h2>
+          <h2>Ready to share your first draft?</h2>
           <Link href={start.href} className={buttonClass("primary", "mt-7 min-h-13 gap-4 px-6 text-base")}>
             {start.label} <ArrowUpRight size={19} aria-hidden />
           </Link>
@@ -163,9 +168,9 @@ function Heading({ label, title, accent }: HeadingProps) {
   );
 }
 
-function Feature({ children, picture, flip, ...heading }: HeadingProps & { children: ReactNode; picture: ReactNode; flip?: boolean }) {
+function Feature({ id, children, picture, flip, ...heading }: HeadingProps & { id?: string; children: ReactNode; picture: ReactNode; flip?: boolean }) {
   return (
-    <section className={flip ? "landing-row landing-feature reverse" : "landing-row landing-feature"}>
+    <section id={id} className={flip ? "landing-row landing-feature reverse" : "landing-row landing-feature"}>
       <div>
         <Heading {...heading} />
         <p className="landing-copy">{children}</p>
@@ -191,7 +196,7 @@ function SharingExample() {
   return (
     <figure>
       <figcaption className="example-line pt-0!">
-        <span className="inline-flex items-center gap-2 font-semibold"><FolderLock size={19} aria-hidden />Project drafts</span>
+        <span className="inline-flex items-center gap-2 font-semibold"><FolderLock size={19} aria-hidden />Logo drafts</span>
         <span className="text-sm text-muted">Sample invitation</span>
       </figcaption>
       <div className="example-line">
@@ -203,7 +208,7 @@ function SharingExample() {
         <Options label="Example duration" values={["1 hour", "1 day", "1 week"]} choice={duration} select={setDuration} />
       </div>
       <p className="bg-action-soft px-4 py-3 text-[15px] text-action" aria-live="polite">
-        Rahul can {role === "Viewer" ? "read files" : "read and edit files"} for {duration}.
+        Rahul can {role === "Viewer" ? "read files" : "view and add files"} for {duration}.
       </p>
     </figure>
   );
@@ -213,8 +218,8 @@ function SharingExample() {
 const UseCases = () => (
   <section id="uses" className="landing-uses">
     <div className="uses-heading">
-      <Heading label="Use cases" title="For files people need" accent="only for a while" />
-      <p className="landing-copy">Say who a file is for and when that ends. Everybody picks one name on Stellar, like @lena, and no two people can have the same one.</p>
+      <Heading label="Use cases" title="More ways to use" accent="your encrypted drive" />
+      <p className="landing-copy">Collect a signed contract, share private documents or sell a digital download. Choose who gets access and for how long.</p>
     </div>
     <ul>
       {USE_CASES.map(({ picture, title, say, ends, gets, then }) => (
@@ -298,9 +303,9 @@ function Questions() {
 const PlanPicture = () => (
   <div className="grid gap-4">
     <p className="text-sm text-muted">Sample request</p>
-    <p className="border-b border-line pb-4">Find my offer letter and share it with Rahul</p>
+    <p className="border-b border-line pb-4">Share my logo drafts with @rahul until Friday</p>
     <p className="text-xl font-semibold tracking-tight">Share with Rahul</p>
-    <p className="border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Offer letter.pdf</strong><span className="text-[13px] text-muted">File in Internships</span></p>
+    <p className="border border-action bg-action-soft px-4 py-2.5"><strong className="block font-semibold">Logo drafts</strong><span className="text-[13px] text-muted">Folder in My drive · Can view until Friday</span></p>
     <p className="flex gap-2 bg-ticket px-3.5 py-2.5 text-sm"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-stamp" />The assistant’s key expires 10 minutes after approval.</p>
     <p className="text-right text-sm font-semibold text-action">Waiting for your approval</p>
   </div>
@@ -311,7 +316,7 @@ function SalePicture() {
   const amount = Number.parseInt(price, 10);
   return (
     <figure>
-      <figcaption className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-2 font-semibold"><FileText size={19} aria-hidden />Organic chemistry notes.pdf</span><span className="text-sm text-muted">Sample sale</span></figcaption>
+      <figcaption className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-2 font-semibold"><FileText size={19} aria-hidden />Final logo files</span><span className="text-sm text-muted">Example split</span></figcaption>
       <div className="example-line mt-2">
         <span>Price</span>
         <Options label="Example price" values={["2 USDC", "5 USDC", "10 USDC"]} choice={price} select={setPrice} />
@@ -329,12 +334,21 @@ function SalePicture() {
   );
 }
 
+// A completed single-seller testnet purchase, independent of the adjustable split above.
+const DeliveryExample = () => (
+  <div className="grid gap-3">
+    <p className="text-sm font-medium text-muted">Example receipt · Single seller</p>
+    <AccessReceipt name="Final files" role="viewer" paid="2 USDC" until={1800069194}
+      transactions={[{ recipient: "creator-a68017d6", tx: "8c467d80f30b48b52bcbea7d8678cfe9dc10f90e2ef56c67bb5b65d2e3c5424d" }]} />
+  </div>
+);
+
 const HistoryPicture = () => (
   <div className="grid gap-4">
-    <p className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-semibold tracking-tight">Rental agreement.pdf<span className="text-sm font-normal tracking-normal text-muted">Sample history</span></p>
+    <p className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-semibold tracking-tight">Logo concepts.pdf<span className="text-sm font-normal tracking-normal text-muted">Sample history</span></p>
     <Chip tone="good"><BadgeCheck size={16} />Unchanged. It’s exactly version 2</Chip>
     <ol className="divide-y divide-line text-sm">
-      {[["ada", "saved version 2", "12 Dec"], ["ada", "shared with landlord until 31 Dec", "11 Dec"], ["ada", "saved version 1", "11 Dec"]].map(([who, did, when]) => (
+      {[["ada", "saved version 2", "12 Dec"], ["ada", "shared with Rahul until 31 Dec", "11 Dec"], ["ada", "saved version 1", "11 Dec"]].map(([who, did, when]) => (
         <li key={did} className="flex justify-between gap-4 py-3"><span><strong className="font-semibold">{who}</strong> {did}</span><span className="text-muted">{when}</span></li>
       ))}
     </ol>

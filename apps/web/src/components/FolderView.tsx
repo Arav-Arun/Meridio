@@ -1,9 +1,10 @@
-import { type FileEntry, type Folder, type FolderPage, isDriveError, type Place } from "@meridio/core";
+import { DriveError, type FileEntry, type Folder, type FolderPage, type Place } from "@meridio/core";
 import { Download, ExternalLink, FolderInput, FolderPlus, Gift, History, Inbox, MoreHorizontal, Pencil, Share2, ShieldPlus, Tag, Trash2, Upload, Users } from "lucide-react";
-import { type DragEvent, type ReactNode, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { drive, network, useAction, useLive, useLoad } from "../lib/app.tsx";
-import { explorer, formatUntil } from "../lib/format.ts";
+import { drive, network, useAction, useApp, useLive, useLoad } from "../lib/app.tsx";
+import { useExpiry } from "../lib/expiry.ts";
+import { explorer, formatUntil, now } from "../lib/format.ts";
 import { saveFile, saveFolder } from "../lib/save.ts";
 import { ROLE } from "../lib/words.ts";
 import { AccessDialog, People } from "./AccessDialog.tsx";
@@ -22,25 +23,33 @@ import { VersionsDialog } from "./VersionsDialog.tsx";
 const icon = { size: 16, "aria-hidden": true } as const;
 
 export function FolderView({ id }: { id: string }) {
+  const { changed } = useApp();
   const { data, error } = useLoad(`page:${id}`, () => drive.page(id));
   useLive([id]);
-  // Once somebody's access ends, what they were looking at goes too.
-  const gone = isDriveError(error) && (error.code === "no-access" || error.code === "not-found");
-  if (!data || gone) return error ? <div className="grid gap-4"><BackLink href="/drive">My drive</BackLink><ErrorNote error={error} /></div> : <Skeleton rows={5} />;
-  return <OpenFolder page={data} error={error} />;
+  const until = data?.folder.until;
+  useExpiry(until, changed);
+  // Hide cached files and any open preview while checking for an extension or another grant.
+  const expired = until != null && until <= now();
+  if (!data || expired) {
+    const problem = expired ? new DriveError("no-access") : error;
+    return problem ? <div className="grid gap-4"><BackLink href="/drive">My drive</BackLink><ErrorNote error={problem} /></div> : <Skeleton rows={5} />;
+  }
+  return <OpenFolder key={data.folder.role} page={data} error={error} />;
 }
 
 function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderPage; error: unknown }) {
   const [, go] = useLocation();
   // One dialog at a time. Whatever opens it hands over the dialog itself.
   const [dialog, setDialog] = useState<ReactNode>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [preview, setPreview] = useState<FileEntry>();
+  const [picked, setSelected] = useState<ReadonlySet<string>>(new Set());
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const uploads = useUploads(folder.id);
   const saving = useAction();
   const close = () => setDialog(null);
+  const previewCurrent = preview && files.some((file) => file.id === preview.id && file.version === preview.version && file.name === preview.name);
 
   const { id, name, role, kind } = folder;
   const isHome = id === drive.home;
@@ -51,7 +60,13 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
   const writes = (manages || role === "editor") && !isTeam;
   // A file that was shared by itself has people of its own, and only the owner can close it to them or take it along.
   const movable = (file: FileEntry) => writes && (owns || !file.alone);
-  const canDrop = (event: DragEvent) => writes && !dialog && event.dataTransfer.types.includes("Files");
+  // A live refresh may remove a file or change which files can be moved.
+  const selected = new Set(files.filter((file) => picked.has(file.id) && movable(file)).map((file) => file.id));
+  useEffect(() => {
+    if (selected.size !== picked.size) setSelected(selected);
+    if (preview && !previewCurrent) setPreview(undefined);
+  }, [selected, picked, preview, previewCurrent]);
+  const canDrop = (event: DragEvent) => writes && !dialog && !preview && event.dataTransfer.types.includes("Files");
   const place: Place = { folder: id };
   // People share what's inside My drive, never My drive itself.
   const shareable = manages && !isHome;
@@ -118,7 +133,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
       {!isHome && <BackLink href={folder.parent ? (folder.parent === drive.home ? (isTeam ? "/teams" : "/drive") : `/drive/${folder.parent}`) : "/shared"} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate">{name}</h1>
+          <h1 className="line-clamp-2 [overflow-wrap:anywhere]" title={name}>{name}</h1>
           {!isHome && (
             <div className="mt-2.5 flex flex-wrap gap-2">
               {role && <Chip>{owns ? "Yours" : ROLE[role]}</Chip>}
@@ -161,10 +176,10 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
           <FolderRows folders={folders.filter((child) => child.kind !== "team")} />
           {files.length > 0 && (
             <section className="flex flex-col gap-2.5">
-              <div className="flex min-h-10 items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold">{selected.size > 0 ? `${selected.size} selected` : files.length === 1 ? "1 file" : `${files.length} files`}</h2>
+              <div className="flex min-h-10 flex-wrap items-center justify-between gap-1">
+                <h2 className="whitespace-nowrap text-sm font-semibold" aria-live="polite">{selected.size > 0 ? `${selected.size} selected` : files.length === 1 ? "1 file" : `${files.length} files`}</h2>
                 {selected.size > 0 && (
-                  <span className="flex gap-1">
+                  <span className="ml-auto flex gap-1 max-sm:*:px-2 max-sm:[&_svg]:hidden">
                     <Button variant="quiet" onClick={() => setSelected(new Set())}>Clear</Button>
                     <Button variant="quiet" onClick={() => moveFiles([...selected])}><FolderInput {...icon} />Move</Button>
                     <Button variant="quiet" className="text-danger" onClick={() => removeFiles([...selected], selected.size === 1 ? "this file" : `${selected.size} files`)}><Trash2 {...icon} />Delete</Button>
@@ -172,7 +187,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
                 )}
               </div>
               <FileRows files={files} selected={selected} {...(writes && { onSelect: select, canSelect: movable })} {...(manages && { onShare: shareFile })} menu={fileMenu}
-                onOpen={(file) => setDialog(<FilePreview file={file} onClose={close} />)} />
+                onOpen={setPreview} />
             </section>
           )}
           {!isRequest && files.length === 0 && folders.every((child) => child.kind === "team") && (
@@ -183,6 +198,7 @@ function OpenFolder({ page: { folder, folders, files }, error }: { page: FolderP
           )}
         </>
       )}
+      {preview && previewCurrent && <FilePreview file={preview} onClose={() => setPreview(undefined)} />}
       {dialog}
     </div>
   );

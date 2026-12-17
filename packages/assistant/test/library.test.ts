@@ -67,3 +67,40 @@ test("reads a group from a file's name first, then from its contents", () => {
   assert.equal(labelFor(entry("Photo.txt"), "type"), "Text documents");
   assert.equal(labelFor(entry("Travel.txt"), "semester"), undefined);
 });
+
+test("sign-out discards both active and queued indexing work", async () => {
+  const store = memory();
+  const started = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<string>();
+  const library = new Library(store, async () => {
+    started.resolve();
+    return pending.promise;
+  }, embed);
+  const first = library.sync(home([file("a", "Offer.txt")]), "home");
+  await started.promise;
+  const queued = library.sync(home([file("b", "Bank.txt")]), "home");
+  await library.forget();
+  pending.resolve("Old account");
+  await Promise.all([first, queued]);
+  assert.deepEqual(library.entries, []);
+  assert.equal(await store.get("library"), null);
+});
+
+test("sign-out clears even a search index write that already started", async () => {
+  const store = memory();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const write = store.set;
+  store.set = async (key, value) => {
+    started.resolve();
+    await finish.promise;
+    await write(key, value);
+  };
+  const library = new Library(store, async () => "Private", embed);
+  const indexing = library.sync(home([file("a", "Offer.txt")]), "home");
+  await started.promise;
+  const clearing = library.forget();
+  finish.resolve();
+  await Promise.all([indexing, clearing]);
+  assert.equal(await store.get("library"), null);
+});

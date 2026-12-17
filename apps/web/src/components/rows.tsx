@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { formatAgo, formatBytes, formatDate, formatUntil } from "../lib/format.ts";
 import { ROLE } from "../lib/words.ts";
-import { Menu } from "./ui.tsx";
+import { FileName, Menu } from "./ui.tsx";
 
 const tile = "shrink-0 bg-action-soft p-2 text-action";
 
@@ -22,12 +22,12 @@ export function KindIcon({ kind }: { kind: Folder["kind"] }) {
   return <Icon size={36} strokeWidth={1.75} className={tile} aria-hidden />;
 }
 
-const row = "flex min-h-17 items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-paper/70 sm:px-5";
+const row = "flex min-h-17 items-center gap-2 px-3 py-3 hover:bg-paper/70 sm:gap-3 sm:px-5";
 
 export function FolderRows({ folders }: { folders: Folder[] }) {
   if (folders.length === 0) return null;
   return (
-    <ul className="surface">
+    <ul className="surface divide-y divide-line">
       {folders.map(({ id, name, kind, role, until }) => (
         <li key={id}>
           <Link href={`/drive/${id}`} className={row}>
@@ -59,30 +59,32 @@ interface FileRowsProps {
 export function FileRows({ files, selected, onSelect, canSelect = () => true, onOpen, onShare, menu }: FileRowsProps) {
   if (files.length === 0) return null;
   return (
-    <ul className="surface">
+    <ul className="surface divide-y divide-line">
       {files.map((file) => (
-        <li key={file.id} className={row}>
+        <li key={file.id} className={`${row} max-sm:gap-1 max-sm:px-1.5 has-checked:bg-action-soft/50`}>
           {onSelect && (
-            <input type="checkbox" className="size-4 accent-action" checked={selected.has(file.id)} disabled={!canSelect(file)} onChange={() => onSelect(file.id)} aria-label={`Select ${file.name}`} />
+            <label className="grid min-h-11 w-8 shrink-0 place-items-center">
+              <input type="checkbox" className="size-4 accent-action" checked={selected.has(file.id)} disabled={!canSelect(file)} onChange={() => onSelect(file.id)} aria-label={`Select ${file.name}`} />
+            </label>
           )}
-          <button type="button" onClick={() => onOpen(file)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <button type="button" title={file.name} onClick={() => onOpen(file)} className="flex min-w-0 flex-1 items-center gap-2 text-left max-[360px]:[&>svg]:hidden sm:gap-3">
             <FileIcon type={file.type} name={file.name} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{file.name}</span>
-              <span className="mt-0.5 block text-[13px] text-muted">
-                {formatBytes(file.size)}, added by {file.by.name ?? "somebody"} <time title={formatDate(file.at)}>{formatAgo(file.at)}</time>
-                {file.version > 1 && `, version ${file.version}`}
-                {file.alone && ", shared"}
+              <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere] max-sm:line-clamp-3 max-sm:text-[15px]"><FileName name={file.name} /></span>
+              <span className="mt-0.5 block truncate text-[13px] text-muted">
+                {formatBytes(file.size)} · <span className="max-sm:sr-only">Added by {file.by.name ?? "somebody"} </span>
+                <time title={formatDate(file.at)}>{formatAgo(file.at)}</time>
+                {file.version > 1 && ` · v${file.version}`}
               </span>
             </span>
           </button>
           <div className="flex shrink-0 items-center">
             {onShare && (
-              <button type="button" onClick={() => onShare(file)} aria-label={`Share ${file.name}`} title="Share" className="p-2 text-muted hover:bg-line/60 hover:text-ink">
+              <button type="button" onClick={() => onShare(file)} aria-label={`Share ${file.name}`} title="Share" className="grid size-10 place-items-center text-muted hover:bg-line/60 hover:text-ink">
                 <Share2 size={18} aria-hidden />
               </button>
             )}
-            <Menu label={`More for ${file.name}`} icon={<MoreHorizontal size={19} aria-hidden />} className="p-2 text-muted hover:bg-line/60">
+            <Menu label={`More for ${file.name}`} icon={<MoreHorizontal size={19} aria-hidden />} className="grid size-10 place-items-center text-muted hover:bg-line/60">
               {menu(file)}
             </Menu>
           </div>

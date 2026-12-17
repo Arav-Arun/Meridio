@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Blocks, boxKeys, type Bytes, Drive, lockFor, random, same, sha256, testnet, toHex, unlock, utf8 } from "../src/index.ts";
+import { type Blocks, boxKeys, type Bytes, Drive, DriveError, lockFor, random, Role, same, sha256, testnet, toBase64Url, toHex, unlock, utf8 } from "../src/index.ts";
+import { A_LINK, makePass } from "../src/client/passes.ts";
+import { openLink, type Reader } from "../src/client/visiting.ts";
 import { loadContent, paddedSize, PIECE, storeContent } from "../src/content.ts";
 import { type Contents, lockWays, openAsOwner, openWays, readContents, readEnvelope, writeDocument } from "../src/document.ts";
 
@@ -105,4 +107,45 @@ test("a document can't stand in for another folder, and shows no names", async (
   const hash = await writeDocument(blocks, { folder: "f1", version: 1, before: null, key: "k1", secret: random(32), owner: boxKeys(random(32)).public, contents });
   await assert.rejects(readEnvelope(blocks, hash, "f2"), /another folder/);
   assert.equal(new TextDecoder().decode(await blocks.get(hash)).includes("Taxes"), false);
+});
+
+async function sharedFolder() {
+  const blocks = memory();
+  const id = toHex(random(32));
+  const secret = random(32);
+  const half = random(32);
+  const halves = new Map([[0, random(32)], [1, random(32)]]);
+  const ways = await lockWays(secret, half, halves);
+  const latest = { ...await storeContent(blocks, new Blob(["Draft"])), name: "Logo.txt", at: 1, by: "ana", type: "text/plain" };
+  const pass = await makePass(blocks, { label: A_LINK, about: { name: "Drafts", kind: "folder", half: toBase64Url(half) }, seenBy: [] });
+  const content = await writeDocument(blocks, {
+    folder: id, version: 1, before: null, key: "k1", secret, owner: boxKeys(random(32)).public, ways,
+    contents: { name: "Drafts", kind: "folder", files: [{ id: "file", versions: [latest] }], folders: [{ ...contents.folders[0]!, id: toHex(random(32)) }] },
+  });
+  const state = { active: true, offline: false };
+  const reader = {
+    blocks, keepers: { ask: async () => ({ halves }) },
+    chain: { drive: async (method: string, args: { id: Bytes }) => {
+      if (method === "sharing") return { people: [[pass.address, { note: pass.note }]] };
+      const root = toHex(args.id) === id;
+      if (!root && state.offline) throw new DriveError("offline");
+      return { folder: { content }, access: { role: root && state.active ? Role.Viewer : Role.None, until: null } };
+    } } as unknown as Reader["chain"],
+  };
+  return { state, open: () => openLink(reader, id + "." + toBase64Url(pass.seed)) };
+}
+
+test("a file from a previously opened link checks access again on download", async () => {
+  const { state, open } = await sharedFolder();
+  const { files } = await open();
+  assert.equal(files.length, 1);
+  assert.equal(await (await files[0]!.load()).text(), "Draft");
+  state.active = false;
+  await assert.rejects(files[0]!.load(), { code: "no-access" });
+});
+
+test("a failed subfolder lookup cannot silently produce an incomplete download", async () => {
+  const { state, open } = await sharedFolder();
+  state.offline = true;
+  await assert.rejects(open(), { code: "offline" });
 });

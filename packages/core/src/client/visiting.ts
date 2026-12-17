@@ -20,6 +20,7 @@ export interface Reader {
 
 export interface FoundFile {
   id: string;
+  folder: string;
   /** Names of the folders it's in, below the one that was opened. */
   path: string[];
   latest: FileVersion;
@@ -42,12 +43,15 @@ export async function openTree(reader: Reader, who: Actor, id: string, halfA: By
   const { name, files, folders } = await readContents(envelope, secret);
   const inside = await Promise.all(
     folders.map(async (child) => {
-      const view = await viewAs(reader, child.id, who.account).catch(() => undefined);
+      const view = await viewAs(reader, child.id, who.account).catch((error: unknown) => {
+        if (error instanceof DriveError && error.code === "not-found") return undefined;
+        throw error;
+      });
       if (!view || view.access.role === Role.None) return [];
       return (await openTree(reader, who, child.id, fromBase64Url(child.half), [...path, child.name], view)).files;
     }),
   );
-  return { name, files: [...files.map((file) => ({ id: file.id, path, latest: file.versions.at(-1)! })), ...inside.flat()] };
+  return { name, files: [...files.map((file) => ({ id: file.id, folder: id, path, latest: file.versions.at(-1)! })), ...inside.flat()] };
 }
 
 export interface OpenedLink {
@@ -62,6 +66,8 @@ export interface LinkFile {
   path: string[];
   type: string;
   size: number;
+  /** Check again before saving a preview that is already in memory. */
+  checkAccess(): Promise<void>;
   load(onProgress?: (done: number) => void): Promise<Blob>;
 }
 
@@ -79,6 +85,19 @@ export async function openLink(reader: Reader, link: string): Promise<OpenedLink
   return {
     name,
     until: seen.access.until === null ? null : Number(seen.access.until),
-    files: files.map(({ path, latest }) => ({ name: latest.name, path, type: latest.type, size: latest.size, load: (onProgress) => loadContent(reader.blocks, latest, latest.type, onProgress) })),
+    files: files.map(({ folder, path, latest }) => {
+      // The containing folder can lose inherited access while the link is still open.
+      const checkAccess = async () => {
+        const { access } = await viewAs(reader, folder, pass.address);
+        if (access.role === Role.None) throw new DriveError("no-access");
+      };
+      return {
+        name: latest.name, path, type: latest.type, size: latest.size, checkAccess,
+        async load(onProgress) {
+          await checkAccess();
+          return loadContent(reader.blocks, latest, latest.type, onProgress);
+        },
+      };
+    }),
   };
 }

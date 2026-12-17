@@ -8,7 +8,7 @@ export interface Problem {
 
 const PROBLEMS: Record<DriveErrorCode, Problem> = {
   offline: { title: "Meridio can’t be reached", detail: "Check your connection and try again." },
-  unavailable: { title: "Stellar or Meridio is busy", detail: "Nothing was changed. Try again in a moment." },
+  unavailable: { title: "Stellar or Meridio is busy", detail: "Check your activity before trying again." },
   "bad-request": { title: "That didn’t look right", detail: "Check what you typed and try again." },
   "slow-down": { title: "Too many requests", detail: "Wait a minute and try again." },
   "too-large": { title: "That file is too large", detail: "Files can be up to 256 MB." },
@@ -24,6 +24,9 @@ const PROBLEMS: Record<DriveErrorCode, Problem> = {
   "signed-out": { title: "You’re signed out", detail: "Sign in again to continue." },
   "wrong-keys": { title: "This sign-in doesn’t match your files", detail: "Use a passkey or wallet that’s linked to this account. Your files are safe." },
   "too-little": { title: "Not enough money in your account", detail: "Add some in Settings and try again." },
+  "already-open": { title: "You already have access", detail: "No new payment was sent. Refresh to open the files." },
+  "duplicate-payee": { title: "A payment recipient is listed twice", detail: "Add each collaborator once. Your own share is included automatically." },
+  "checkout-busy": { title: "Checkout is open in another tab", detail: "Finish there, then refresh this page." },
   "cannot-receive": { title: "That address can’t receive this", detail: "It has to exist on Stellar and accept this token first. Nothing was sent." },
   "already-linked": { title: "That’s already linked", detail: "It opens this account already." },
   "too-many-owners": { title: "Five is the most", detail: "Remove a way to sign in before you add another." },

@@ -1,3 +1,15 @@
+/** Names are case insensitive and may be typed with an @. The seller is already included. */
+export function payeeProblem(seller: string, collaborators: string[]): string | undefined {
+  const seen = new Set<string>();
+  for (const input of collaborators) {
+    const name = input.trim().toLowerCase().replace(/^@/, "");
+    if (!name) return "Enter each collaborator’s Meridio name.";
+    if (name === seller.toLowerCase()) return "Your own share is already included.";
+    if (seen.has(name)) return `Add @${name} only once.`;
+    seen.add(name);
+  }
+}
+
 /** Match the contract's hundredths of a percent. The seller receives the rounding remainder. */
 export function splitPrice(amount: bigint, shares: string[]) {
   let seller = amount;

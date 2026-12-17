@@ -25,6 +25,8 @@ export class Feed {
   private readonly ctx: Context;
   private saved: Promise<Saved> | undefined;
   private reading: Promise<boolean> | undefined;
+  private writing: Promise<void> | undefined;
+  private generation = 0;
 
   constructor(ctx: Context) {
     this.ctx = ctx;
@@ -36,7 +38,10 @@ export class Feed {
 
   /** Reads whatever is new. Calls at the same time share one run. Says whether any of it was for this person. */
   update(): Promise<boolean> {
-    this.reading ??= this.read().finally(() => (this.reading = undefined));
+    const generation = this.generation;
+    this.reading ??= this.read(generation).finally(() => {
+      if (generation === this.generation) this.reading = undefined;
+    });
     return this.reading;
   }
 
@@ -47,13 +52,24 @@ export class Feed {
     return [...new Set([...mine, ...teams.filter(({ team }) => mine.has(team)).map(({ folder }) => folder)])];
   }
 
-  async forget(): Promise<void> {
-    await this.ctx.store.delete(this.storeName);
+  /** Discard pending results whenever the signed-in session changes. */
+  reset(): void {
+    this.generation++;
+    this.reading = undefined;
     this.saved = undefined;
   }
 
+  async forget(): Promise<void> {
+    const key = this.storeName;
+    this.reset();
+    await this.writing?.catch(() => undefined);
+    await this.ctx.store.delete(key);
+  }
+
   private load(): Promise<Saved> {
+    const generation = this.generation;
     this.saved ??= this.ctx.store.get(this.storeName).then((bytes) => {
+      if (generation !== this.generation) return structuredClone(EMPTY);
       const saved = bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as Saved) : structuredClone(EMPTY);
       for (const { folder, seed, about } of saved.held) hold(this.ctx, folder, { seed, about, pass: openPass(fromBase64Url(seed), this.ctx.session.identity.boxes) });
       return saved;
@@ -61,20 +77,26 @@ export class Feed {
     return this.saved;
   }
 
-  private async read(): Promise<boolean> {
+  private async read(generation: number): Promise<boolean> {
+    const key = this.storeName;
     const saved = await this.load();
     let found = false;
-    for (;;) {
+    while (generation === this.generation) {
       const { rows, next } = await this.ctx.api.shares(saved.after);
-      for (const row of rows) found = (await this.take(saved, row)) || found;
-      if (next === saved.after) break;
+      if (generation !== this.generation) return false;
+      for (const row of rows) {
+        found = (await this.take(saved, row, generation)) || found;
+        if (generation !== this.generation) return false;
+      }
+      if (next === saved.after) return found;
       saved.after = next;
-      await this.ctx.store.set(this.storeName, new TextEncoder().encode(JSON.stringify(saved)));
+      this.writing = this.ctx.store.set(key, new TextEncoder().encode(JSON.stringify(saved)));
+      await this.writing;
     }
-    return found;
+    return false;
   }
 
-  private async take(saved: Saved, { folder, who, team, note }: ShareRow): Promise<boolean> {
+  private async take(saved: Saved, { folder, who, team, note }: ShareRow, generation: number): Promise<boolean> {
     if (team) {
       if (!saved.teams.some((other) => other.folder === folder && other.team === team)) saved.teams.push({ folder, team });
       return saved.held.some((held) => held.folder === team);
@@ -85,7 +107,7 @@ export class Feed {
       return true;
     }
     const held = note && who ? await readPass(identity.boxes, fromBase64(note), who) : undefined;
-    if (!held) return false;
+    if (!held || generation !== this.generation) return false;
     saved.held = [...saved.held.filter((other) => other.seed !== held.seed), { folder, seed: held.seed, about: held.about }];
     hold(this.ctx, folder, held);
     return true;

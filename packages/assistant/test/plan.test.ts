@@ -171,12 +171,17 @@ test("a similar contact is only a suggestion when a username is missing", async 
 type Asked = { limit?: Limit; calls: [string, ...unknown[]][] };
 
 /** The same drive, but it takes orders and writes them down: which key was asked for, and what was done with it. */
-async function obedient(): Promise<{ world: World; asked: Asked }> {
+async function obedient(failAt?: number): Promise<{ world: World; asked: Asked }> {
   const plain = await world();
   const asked: Asked = { calls: [] };
-  const assistant = new Proxy({}, { get: (_, method: string) => async (...args: unknown[]) => void asked.calls.push([method, ...args]) });
+  const assistant = new Proxy({}, { get: (_, method: string) => async (...args: unknown[]) => {
+    asked.calls.push([method, ...args]);
+    if (asked.calls.length === failAt) throw new DriveError("offline");
+    if (method === "share") return `share-${asked.calls.length}`;
+  } });
   const drive = {
     ...plain.drive,
+    page: async (id: string) => ({ ...branches.find(({ folder }) => folder.id === id)!, folders: [] }),
     shareableId: async ({ folder: id, file: name }: { folder: string; file?: string }) => (name ? `alone-${name}` : id),
     openInside: async () => ["alone-o"],
     withAssistant: async (limit: Limit, work: (drive: unknown) => Promise<unknown>) => ((asked.limit = limit), work(assistant)),
@@ -198,9 +203,43 @@ test("a file's first share gets a key for its own folder and the one that lists 
   assert.equal(calls[0]![0], "share");
 });
 
+test("each recipient on a sharing receipt gets the hash of their own grant", async () => {
+  const { world: there } = await obedient();
+  there.drive.findPerson = registered;
+  const until = NOW + 3600;
+  const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul", "maya"], role: "viewer", until }, there);
+  assert(plan.kind === "confirm");
+  const { shared } = await plan.run(plan.chosen);
+  assert.deepEqual(shared, {
+    name: "Marksheet.csv", role: "viewer", until,
+    transactions: [{ recipient: "rahul", tx: "share-1" }, { recipient: "maya", tx: "share-2" }],
+  });
+});
+
 test("a file shared before gets a key for nothing but its own folder", async () => {
   const { limit } = await doIt({ do: "share", what: "offer letter", people: ["rahul"], role: "viewer", until: null });
   assert.deepEqual(limit, { actions: ["share", "share_team"], folders: ["alone-o"], uses: 1 });
+});
+
+test("sharing stops on failure and keeps only confirmed grants on the receipt", async () => {
+  const { world: there, asked } = await obedient(2);
+  there.drive.findPerson = async (name) => ({ account: "C" + name, name });
+  const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul", "maya", "sam"], role: "viewer", until: null }, there);
+  assert(plan.kind === "confirm");
+  const done = await plan.run(plan.chosen);
+  assert.equal(asked.calls.length, 2);
+  assert.deepEqual(done.shared?.transactions, [{ recipient: "rahul", tx: "share-1" }]);
+  assert.equal(done.interrupted, true);
+  assert.match(done.text, /maya/);
+  assert.match(done.text, /sam/);
+});
+
+test("an invalid selection never silently shares the first result", async () => {
+  const { world: there, asked } = await obedient();
+  const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: null }, there);
+  assert(plan.kind === "confirm");
+  await assert.rejects(plan.run(["other-file"]), { code: "stale" });
+  assert.deepEqual(asked.calls, []);
 });
 
 test("deleting a folder covers what was shared inside it", async () => {
@@ -259,4 +298,14 @@ test("asking for something makes one request, to somebody already known", async 
   assert.equal(made.length, 0);
   assert.equal((await plan.run(plan.chosen)).open, "req");
   assert.deepEqual(made, [["ID", rahul, NOW + 3600]]);
+});
+
+test("a share approval cannot cover a newer version of the selected folder", async () => {
+  const { world: there, asked } = await obedient();
+  const plan = await prepare({ do: "share", what: "marksheet", people: ["rahul"], role: "viewer", until: null }, there);
+  assert(plan.kind === "confirm");
+  there.drive.page = async () => ({ ...branches[1]!, folder: { ...branches[1]!.folder, version: 2 }, folders: [] });
+  await assert.rejects(plan.run(plan.chosen), { code: "stale" });
+  assert.equal(asked.limit, undefined);
+  assert.deepEqual(asked.calls, []);
 });

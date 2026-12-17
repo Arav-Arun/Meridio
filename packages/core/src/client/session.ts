@@ -95,6 +95,7 @@ export class Context {
   }
 
   private forget(): void {
+    this.feed.reset();
     for (const kept of [this.halves, this.keeperHalves, this.passes, this.actors, this.labels, this.planned]) kept.clear();
   }
 

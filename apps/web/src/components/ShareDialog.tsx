@@ -4,9 +4,10 @@ import { type FormEvent, useDeferredValue, useState } from "react";
 import { drive, useAction, useLoad } from "../lib/app.tsx";
 import { cx } from "../lib/format.ts";
 import { ROLE } from "../lib/words.ts";
+import { AccessReceipt } from "./AccessReceipt.tsx";
 import { useEndDate } from "./EndDate.tsx";
 import { SendLink } from "./SendLink.tsx";
-import { Button, Dialog, ErrorNote, Field, inputClass, Picker } from "./ui.tsx";
+import { Button, Dialog, ErrorNote, Field, FileName, inputClass, Picker } from "./ui.tsx";
 
 type To = "person" | "team" | "link";
 
@@ -26,7 +27,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
   const [who, setWho] = useState("");
   const [team, setTeam] = useState("");
   const [role, setRole] = useState<Exclude<ShareTerms["role"], "manager">>("viewer");
-  const [result, setResult] = useState<{ link?: string; shared?: string }>();
+  const [result, setResult] = useState<{ terms: ShareTerms; recipient: string; tx: string; link?: string }>();
   const { busy, error, run } = useAction();
   const endDate = useEndDate();
   const person = usePerson(to === "person" ? who : "");
@@ -40,13 +41,14 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
     void run(async () => {
       const terms: ShareTerms = { role: to === "link" || peopleOnly ? "viewer" : role, until: endDate.end() };
       if (to === "link") {
-        setResult({ link: `${location.origin}/l#${await drive.shareByLink(place, terms)}` });
+        const { link, tx } = await drive.createLink(place, terms);
+        setResult({ terms, recipient: "Anyone with the link", tx, link: `${location.origin}/l#${link}` });
       } else if (to === "team") {
-        await drive.shareWithTeam(place, team, terms);
-        setResult({ shared: teams.find((folder) => folder.id === team)!.name });
+        const tx = await drive.shareWithTeam(place, team, terms);
+        setResult({ terms, tx, recipient: teams.find((folder) => folder.id === team)?.name ?? "Team" });
       } else {
-        await drive.share(place, person.found!, terms);
-        setResult({ shared: person.found!.name ?? who });
+        const tx = await drive.share(place, person.found!, terms);
+        setResult({ terms, tx, recipient: person.found!.name ?? who });
       }
     });
   };
@@ -54,19 +56,26 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
   if (result) {
     return (
       <Dialog title={result.link ? "Your link is ready" : "Shared"} onClose={onClose}>
-        {result.link ? <SendLink url={result.link} title={name} /> : <p className="flex items-center gap-2 text-sm"><Check size={17} className="text-private" aria-hidden />{result.shared} can open {name} now.</p>}
+        {result.link && <SendLink url={result.link} title={name} />}
+        <AccessReceipt name={name} {...result.terms} transactions={[result]} />
         <Button variant="primary" className="self-end" onClick={onClose}>Done</Button>
       </Dialog>
     );
   }
+  const title = (
+    <>
+      {peopleOnly ? "Add people" : place.file ? "Share file" : "Share folder"}
+      <span className="mt-1 block text-sm font-medium tracking-normal text-muted"><FileName name={name} /></span>
+    </>
+  );
   return (
-    <Dialog title={peopleOnly ? `Add to ${name}` : `Share ${name}`} onClose={onClose}>
+    <Dialog title={title} onClose={onClose}>
       <form className="flex flex-col gap-5" onSubmit={submit}>
         {!peopleOnly && (
           <div role="tablist" aria-label="Share with" className="grid grid-cols-3 gap-2">
             {TABS.map(([value, label, Icon]) => (
               <button key={value} type="button" role="tab" aria-selected={to === value} onClick={() => setTo(value)}
-                className={cx("flex items-center justify-center gap-2 border border-ink px-3 py-2.5 text-sm font-semibold", to === value ? "bg-ink text-white" : "text-muted hover:text-ink")}>
+                className={cx("flex items-center justify-center gap-1.5 border border-ink px-1 py-2.5 text-sm font-semibold sm:px-3", to === value ? "bg-ink text-white" : "text-muted hover:text-ink")}>
                 <Icon size={17} aria-hidden />{label}
               </button>
             ))}
@@ -90,7 +99,7 @@ export function ShareDialog({ place, name, onClose, peopleOnly = false }: Props)
           <Picker label="What they can do" value={role} options={ROLES} onPick={setRole} />
         )}
         {endDate.field}
-        {to === "person" && <p className="text-[13px] text-muted">They get a one-time address on Stellar, so others can see that somebody has access and until when, but not who.</p>}
+        {to === "person" && <p className="text-[13px] text-muted">Stellar shows a one-time address and the access period. The recipient’s name stays private.</p>}
         <ErrorNote error={error} />
         <div className="flex justify-end gap-2">
           <Button variant="quiet" onClick={onClose}>Cancel</Button>

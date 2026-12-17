@@ -12,6 +12,7 @@ import * as folders from "./folders.ts";
 import * as live from "./live.ts";
 import * as money from "./money.ts";
 import * as moving from "./moving.ts";
+import { offerFor } from "./offers.ts";
 import * as owners from "./owners.ts";
 import * as received from "./received.ts";
 import * as session from "./session.ts";
@@ -86,7 +87,8 @@ export class Drive {
   findPerson = (who: string) => sharing.findPerson(this.ctx, who);
   share = (place: Place, who: Person, terms: ShareTerms) => sharing.share(this.ctx, place, who, terms);
   shareWithTeam = async (place: Place, team: string, terms: ShareTerms) => sharing.shareWithTeam(this.ctx, await this.shareable(place), team, terms);
-  shareByLink = (place: Place, terms: ShareTerms) => sharing.shareByLink(this.ctx, place, terms);
+  createLink = (place: Place, terms: ShareTerms) => sharing.createLink(this.ctx, place, terms);
+  shareByLink = async (place: Place, terms: ShareTerms) => (await this.createLink(place, terms)).link;
   request = (what: string, who: Person, until: number | null) => sharing.request(this.ctx, what, who, until);
   changeEnd = (id: string, member: Member, until: number) => sharing.changeEnd(this.ctx, id, member, until);
   unshare = (id: string, members: Pick<Member, "id" | "kind">[]) => sharing.unshare(this.ctx, id, members);
@@ -101,13 +103,14 @@ export class Drive {
 
   // Selling and buying
   sell = async (place: Place, sale: NewSale) => {
+    const offer = offerFor(sale);
     const id = await this.shareable(place);
-    await sharing.sell(this.ctx, id, sale);
+    await sharing.sell(this.ctx, id, offer, sale.listing);
     return id;
   };
   stopSelling = (id: string) => sharing.stopSelling(this.ctx, id);
   forSale = (id: string) => received.forSale(this.ctx, id);
-  buy = (key: OwnerSigner, quote: Pick<received.ForSale, "id" | "price" | "token" | "days">) => received.buy(this.ctx, key, quote);
+  buy = (key: OwnerSigner, quote: received.ForSale) => received.buy(this.ctx, key, quote);
   send = (key: OwnerSigner, token: string, who: string, amount: bigint) => money.send(this.ctx, key, token, who, amount);
   balance = (token: string) => this.ctx.chain.balance(token, this.ctx.session.account);
   topUp = () => this.ctx.api.topUp(this.ctx.session.account);

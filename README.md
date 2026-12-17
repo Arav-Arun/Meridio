@@ -1,14 +1,16 @@
 # Meridio
 
-Meridio is an encrypted drive for sharing files with an expiry date or selling access in USDC. Your browser encrypts files and filenames. Stellar smart contracts record access rules and settle payments.
+**Meridio is an encrypted drive for freelancers and creators.** Share drafts for review, then deliver the final files as soon as your client pays. A single Stellar transaction transfers USDC to you and grants your client access.
+
+[Try Meridio on testnet](https://meridioapp.xyz) · [See a client delivery](https://meridioapp.xyz/#delivery) · [Verify a 2 USDC purchase on Stellar](https://stellar.expert/explorer/testnet/tx/8c467d80f30b48b52bcbea7d8678cfe9dc10f90e2ef56c67bb5b65d2e3c5424d)
 
 https://github.com/user-attachments/assets/71ccb88a-6424-4d3a-8a36-f6bea97b78f0
 
-## The idea
+## From draft to delivery
 
-A designer needs to share drafts with a client until Friday and release the final files when the client pays. Email attachments leave permanent copies, and a separate invoice means checking payment before sending the files.
-
-With Meridio, the designer can set an expiry on the review folder and price the final folder in USDC. A single Stellar transaction pays the designer and grants the client access.
+1. **Share the drafts.** Give a client a week to review logo concepts. The share receipt shows who has access, what they can do and when access ends.
+2. **Price the final files.** Keep the source artwork and exports in a separate folder. Set a price in USDC, choose a payment split if you have collaborators and send the checkout link.
+3. **Get paid and deliver.** Your client pays and opens the files from their receipt, even if you’re offline. Both receipts include a copyable transaction hash and a **View on Stellar** link.
 
 | | An ordinary drive | Meridio |
 | --- | --- | --- |
@@ -20,8 +22,6 @@ With Meridio, the designer can set an expiry on the review folder and price the 
 | **Whether a file was changed** | You trust the company's log | The folder's fingerprint is on Stellar, so a swapped file doesn't match |
 | **What an assistant can do** | Often anything in your account | One job, in the folders you agreed to, for ten minutes. The contract refuses the rest |
 | **Selling a file** | The platform takes the money and pays out later | Payment, everyone's share and access are one transaction |
-
-It's for people who send documents, freelancers who deliver work, and anyone who sells files to people or to AI agents.
 
 ## What you can do
 
@@ -101,9 +101,9 @@ The assistant uses fixed rules to turn commands into plans for approval.
 ## Try it
 
 1. Open [meridioapp.xyz](https://meridioapp.xyz), choose **Get your drive** and make a passkey. Chrome with Google Password Manager and Safari with iCloud Keychain both work.
-2. Create a folder called **Notes**, add a sample file, and make a link that ends in an hour. Open it in a private window. It needs no account.
-3. In the command bar, type *"sell my notes for 2 USDC"*. Check the plan and agree. **Activity** links to the transaction.
-4. Open the sale link with a second account. Choose **Add test money** at checkout if needed. Pay, then open the folder.
+2. Create **Drafts** in My drive, upload a sample and make a link that ends in one hour. Check the share receipt, then try the link in a private window. It opens without an account.
+3. Create **Final files** alongside **Drafts** and upload the finished work. In the command bar, type *“Sell Final files for 2 USDC for 30 days”*. Review the plan, approve it and copy the checkout link.
+4. Open checkout with a second account. Choose **Add test money** if needed and pay 2 test USDC. Check the 30-day expiry, select **View on Stellar** to verify payment and choose **Open files**. Check the seller’s balance in Settings.
 5. After installing dependencies, run `pnpm run agent <sale-link>` with the same single-seller link. The example agent uses test USDC and saves the files in `bought/`.
 
 ## Built with

@@ -1,11 +1,11 @@
 // What the front page says people can ask for. A test checks that the assistant really understands every one of these.
 
 export const COMMANDS = [
-  "Share my project folder with the team until Friday",
-  "Revoke everyone’s access to my financial documents",
-  "Sell access to my research paper for 2 USDC",
-  "Ask @rahul for his passport scan by Friday",
-  "Has anyone changed my rental agreement?",
+  "Share logo drafts with @rahul until Friday",
+  "Sell final files for 2 USDC for 30 days",
+  "Who can open my logo drafts?",
+  "Ask @rahul for the signed contract",
+  "Check whether my design brief has been modified",
 ];
 
 export const USE_CASES = [

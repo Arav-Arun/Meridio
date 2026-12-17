@@ -29,7 +29,7 @@ const [offer, notes] = (await ana.page(work.id)).files;
 assert(offer && notes);
 
 const friend = await ana.findPerson(`@rahul-${tag}`);
-await step("Ana shares the offer letter alone", () => ana.share({ folder: work.id, file: offer.id }, friend, { role: "viewer", until: now() + DAY }));
+const firstTx = await step("Ana shares the offer letter alone", () => ana.share({ folder: work.id, file: offer.id }, friend, { role: "viewer", until: now() + DAY }));
 const shared = await step("Rahul finds it", async () => {
   for (let attempt = 0; attempt < 30; attempt++) {
     const [item] = await rahul.received();
@@ -39,6 +39,7 @@ const shared = await step("Rahul finds it", async () => {
   throw new Error("The indexer didn't pick up the shared file in time");
 });
 assert.equal(shared.folder.name, "Offer letter.txt");
+assert((await verifiedHistory(ana, shared.folder.id)).entries.some((entry) => entry.tx === firstTx && entry.action.tag === "Shared"));
 await step("Stellar doesn't say that it was Rahul, and only Ana can tell", async () => {
   const { people } = await sharingOf({ chain: new Chain(network) }, shared.folder.id);
   assert.equal((await viewAs({ chain: new Chain(network) }, shared.folder.id, friend.account)).access.role, Role.None);
@@ -77,11 +78,13 @@ await step("A typed command previews its plan and shares only after approval", a
   const plan = await prepare(intent, { drive: ana, library, branches, here: work.id, owner: async () => anaKey });
   assert(plan.kind === "confirm");
   await assert.rejects(rahul.page(work.id), refused("no-access"));
-  await plan.run(plan.chosen);
+  const done = await plan.run(plan.chosen);
   assert.equal((await rahul.page(work.id)).folder.role, "editor");
   const history = await verifiedHistory(ana, work.id);
   const entry = history.entries.find((entry) => entry.action.tag === "Shared");
   assert(history.genuine && entry);
+  assert.equal(done.shared?.role, "editor");
+  assert.equal(done.shared.transactions[0]?.tx, entry.tx);
   evidence.push({ case: "Assistant share", tx: entry.tx, folder: work.id });
 });
 await assert.rejects(
@@ -98,7 +101,8 @@ console.log("✓ Rahul can't open the folder any more");
 await step("Ana removes Rahul from the letter", () => removePerson(ana, shared.folder.id, friend));
 await assert.rejects(rahul.download(received), refused("no-access"));
 
-const link = await step("Ana makes a link", () => ana.shareByLink({ folder: work.id, file: notes.id }, { role: "viewer", until: now() + DAY }));
+const { link, tx: linkTx } = await step("Ana makes a link", () => ana.createLink({ folder: work.id, file: notes.id }, { role: "viewer", until: now() + DAY }));
+assert((await verifiedHistory(ana, link.split(".")[0]!)).entries.some((entry) => entry.tx === linkTx && entry.action.tag === "Shared"));
 await step("Somebody without an account opens it", async () => {
   const visitor = connect();
   const { files } = await visitor.openLink(link);
@@ -137,10 +141,13 @@ await step("Rahul buys Ana's research for 2 test USDC", async () => {
   const quote = await rahul.forSale(research.id);
   await assert.rejects(rahul.buy(rahulKey, { ...quote, token: network.xlm }), refused("stale"));
   await assert.rejects(rahul.buy(rahulKey, { ...quote, days: 0 }), refused("stale"));
-  await rahul.buy(rahulKey, quote);
+  const tx = await rahul.buy(rahulKey, quote);
+  await assert.rejects(rahul.buy(rahulKey, quote), refused("already-open"));
   const { entries, genuine } = await verifiedHistory(rahul, research.id);
   const bought = entries.find((entry) => entry.action.tag === "Bought");
-  assert(genuine && bought);
+  assert(genuine && bought?.action.tag === "Bought");
+  assert.equal(bought.tx, tx);
+  assert.equal(Number(bought.action.values[1]), bought.at + 30 * DAY);
   evidence.push({ case: "Purchase", tx: bought.tx, folder: research.id });
   const { files } = await rahul.page(research.id);
   assert.equal(await (await rahul.download(files[0]!)).text(), "Secret findings");

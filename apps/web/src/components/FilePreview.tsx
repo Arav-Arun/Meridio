@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { drive } from "../lib/app.tsx";
 import { formatBytes } from "../lib/format.ts";
 import { saveBlob } from "../lib/save.ts";
-import { Button, Dialog, ErrorNote } from "./ui.tsx";
+import { Button, Dialog, ErrorNote, FileName } from "./ui.tsx";
 
 const TEXT_LIMIT = 200_000;
 const isText = (type: string) => type.startsWith("text/") || ["application/json", "application/xml", "application/javascript"].includes(type);
@@ -17,7 +17,7 @@ export function FilePreview({ file, onClose }: { file: FileEntry; onClose: () =>
   const [error, setError] = useState<unknown>();
   useEffect(() => void drive.download(file, setDone).then(setBlob, setError), [file]);
   return (
-    <Dialog wide title={file.name} onClose={onClose}>
+    <Dialog wide title={<FileName name={file.name} />} onClose={onClose}>
       <ErrorNote error={error} />
       {!blob && !error && (
         <div role="status" className="grid gap-2 py-8 text-center text-sm text-muted">

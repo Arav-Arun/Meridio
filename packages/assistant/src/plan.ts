@@ -2,7 +2,7 @@
 // change something carries a `run`, and the screen calls it only after the person agreed. `run` then works with a key
 // that Stellar limits to exactly the folders and actions on the plan.
 
-import { type Branch, canChangeEnd, type Drive, type FileEntry, type Folder, formatAmount, isDriveError, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
+import { type Branch, canChangeEnd, type Drive, DriveError, type FileEntry, type Folder, formatAmount, isDriveError, type Limit, type Member, type OwnerSigner, parseAmount, type Person, type Place, type SharedThing } from "@meridio/core";
 import { labelFor } from "./group.ts";
 import { EVERYTHING, type Intent, THIS } from "./intent.ts";
 import { type Entry, type Hit, type Library, plainName } from "./library.ts";
@@ -42,6 +42,14 @@ export interface Confirm {
 
 export interface Done {
   text: string;
+  /** A batch stopped after some grants were confirmed. Don't start the next command. */
+  interrupted?: boolean;
+  shared?: {
+    name: string;
+    role: "viewer" | "editor" | "manager";
+    until: number | null;
+    transactions: { recipient: string; tx: string }[];
+  };
   /** A sharing link's secret part. */
   link?: string;
   /** A folder that's now for sale. */
@@ -205,12 +213,25 @@ async function share(intent: Extract<Intent, { do: "share" }>, world: World): Pr
     danger: false,
     limits: `share this one thing${to.length > 1 ? ` with these ${to.length}` : ""}${noteIn(found)}`,
     async run([chosen]) {
-      const target = pick(found, chosen);
+      const target = await pick(world, found, chosen);
       const terms = { role: intent.role, until: intent.until };
-      await drive.withAssistant(await standInLimit(world, target, ["share", "share_team"], to.length), async (assistant) => {
-        for (const who of to) await (isTeam(who) ? assistant.shareWithTeam(target.place, who.id, terms) : assistant.share(target.place, who, terms));
+      const transactions: { recipient: string; tx: string }[] = [];
+      const shared = { name: target.name, ...terms, transactions };
+      return drive.withAssistant(await standInLimit(world, target, ["share", "share_team"], to.length), async (assistant) => {
+        for (const who of to) {
+          try {
+            const tx = await (isTeam(who) ? assistant.shareWithTeam(target.place, who.id, terms) : assistant.share(target.place, who, terms));
+            transactions.push({ recipient: nameOf(who), tx });
+          } catch (error) {
+            if (!transactions.length) throw error;
+            // The last submission may have settled even if the response was lost.
+            const skipped = to.slice(transactions.length + 1).map(nameOf);
+            const text = `Couldn’t confirm access for ${nameOf(who)}. ${skipped.length ? `Skipped ${list(skipped)}. ` : ""}Check Access before trying again.`;
+            return { interrupted: true, text, shared };
+          }
+        }
+        return { text: `${everyone} can open ${target.name} now.`, shared };
       });
-      return { text: `${everyone} can open ${target.name} now.` };
     },
   };
 }
@@ -227,9 +248,9 @@ async function link({ what, until }: Extract<Intent, { do: "link" }>, world: Wor
     danger: false,
     limits: `share this one thing${noteIn(found)}`,
     async run([chosen]) {
-      const target = pick(found, chosen);
-      const made = await world.drive.withAssistant(await standInLimit(world, target, ["share"], 1), (assistant) => assistant.shareByLink(target.place, { role: "viewer", until }));
-      return { text: `Here is the link to ${target.name}.`, link: made };
+      const target = await pick(world, found, chosen);
+      const { link, tx } = await world.drive.withAssistant(await standInLimit(world, target, ["share"], 1), (assistant) => assistant.createLink(target.place, { role: "viewer", until }));
+      return { text: `Here is the link to ${target.name}.`, link, shared: { name: target.name, role: "viewer", until, transactions: [{ recipient: "Anyone with the link", tx }] } };
     },
   };
 }
@@ -367,7 +388,7 @@ async function sell({ what, price, token, days }: Extract<Intent, { do: "sell" }
     danger: false,
     limits: `put this one thing up for sale, and let the shop in so AI agents can buy it${noteIn(found)}`,
     async run([chosen]) {
-      const target = pick(found, chosen);
+      const target = await pick(world, found, chosen);
       const id = await drive.shareableId(target.place);
       const listing = { title: target.name, about: "" };
       const sale = { price: amount, token: token === "XLM" ? drive.network.xlm : drive.network.usdc, days, payees: [{ to: drive.me!.account, percent: 100 }], listing };
@@ -414,7 +435,7 @@ async function rename({ what, name }: Extract<Intent, { do: "rename" }>, world: 
     danger: false,
     limits: "save changes where this is listed",
     async run([chosen]) {
-      const target = pick(options, chosen);
+      const target = await pick(world, options, chosen);
       const { file, folder } = target;
       const folders = [folder.id, ...(file?.alone ? [file.alone] : []), ...(!file && folder.parent ? [folder.parent] : [])];
       await world.drive.withAssistant({ actions: ["commit"], folders, uses: folders.length }, (assistant) => (file ? assistant.renameFile(file, nameFor(target)) : assistant.renameFolder(folder.id, name)));
@@ -443,7 +464,7 @@ async function move({ what, to }: Extract<Intent, { do: "move" }>, world: World)
     danger: false,
     limits: "change the folders it moves between",
     async run([chosen]) {
-      const { file, folder, name } = pick(found, chosen);
+      const { file, folder, name } = await pick(world, found, chosen);
       const folders = file ? [folder.id, into.id, ...(file.alone ? [file.alone] : [])] : [folder.id, folder.parent!, into.id];
       await drive.withAssistant({ actions: ["commit", "relocate", "lock"], folders, uses: folders.length }, (assistant) => (file ? assistant.move(folder.id, into.id, [file.id]) : assistant.moveFolder(folder, into.id)));
       return { text: `${name} is in ${into.name} now.`, open: into.id };
@@ -471,7 +492,7 @@ async function remove({ what, person }: Extract<Intent, { do: "delete" }>, world
     danger: true,
     limits: "close it and take it off its folder’s list",
     async run([chosen]) {
-      const { file, folder, name } = pick(found, chosen);
+      const { file, folder, name } = await pick(world, found, chosen);
       const inside = file ? [folder.id, ...(file.alone ? [file.alone] : [])] : [folder.id, folder.parent!, ...(await world.drive.openInside(folder.id))];
       await world.drive.withAssistant({ actions: ["lock", "commit"], folders: inside, uses: inside.length }, (assistant) => (file ? assistant.deleteFiles(folder.id, [file.id]) : assistant.deleteFolder(folder)));
       return { text: `${name} is gone.`, open: file ? folder.id : folder.parent! };
@@ -496,7 +517,7 @@ async function give(intent: Extract<Intent, { do: "give" }>, world: World): Prom
     danger: true,
     limits: null,
     async run([chosen]) {
-      const target = pick(found, chosen);
+      const target = await pick(world, found, chosen);
       await world.drive.offerOwnership(await world.owner(), target.folder.id, who);
       return { text: `${nameOf(who)} can accept ${target.name} under Shared with me.` };
     },
@@ -675,7 +696,17 @@ function guesses(found: Target[]): Pick<Confirm, "options" | "pick" | "chosen"> 
   return { options, pick: "one", chosen: [options[0]!.id] };
 }
 
-const pick = (found: Target[], chosen: string | undefined): Target => found.find(({ id }) => id === chosen) ?? found[0]!;
+async function pick({ drive }: World, found: Target[], chosen: string | undefined): Promise<Target> {
+  const selected = found.find(({ id }) => id === chosen);
+  if (!selected) throw new DriveError("stale");
+  // A folder can change while its confirmation is on screen. Check before granting a key.
+  const { folder } = await drive.page(selected.folder.id);
+  if (folder.role !== "owner" || folder.owner !== selected.folder.owner ||
+      folder.version !== selected.folder.version || folder.parent !== selected.folder.parent) {
+    throw new DriveError("stale");
+  }
+  return selected;
+}
 const describe = (what: string): string => (what === THIS ? "what’s on screen" : `“${what}”`);
 const endingOf = (until: number | null): string => (until === null ? "with no end date" : `until ${new Date(until * 1000).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`);
 

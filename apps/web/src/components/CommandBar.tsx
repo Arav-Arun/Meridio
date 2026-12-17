@@ -9,6 +9,7 @@ import { record, type Recording } from "../lib/assistant/microphone.ts";
 import { transcribe } from "../lib/assistant/models.ts";
 import { cx, formatUntil, tokenName } from "../lib/format.ts";
 import { ROLE } from "../lib/words.ts";
+import { AccessReceipt } from "./AccessReceipt.tsx";
 import { FilePreview } from "./FilePreview.tsx";
 import { FileIcon, KindIcon } from "./rows.tsx";
 import { shopLink } from "./SellDialog.tsx";
@@ -51,7 +52,7 @@ export function CommandBar() {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="flex min-h-11 w-full max-w-xl items-center gap-2.5 border border-ink bg-paper px-3.5 text-left text-sm text-muted hover:border-action">
-        <Search size={17} aria-hidden /><span className="min-w-0 flex-1 truncate">Search, or tell Meridio what to do</span><Mic size={17} aria-hidden />
+        <Search size={17} aria-hidden /><span className="min-w-0 flex-1 truncate"><span className="sm:hidden">Search or ask Meridio</span><span className="max-sm:hidden">Search, or tell Meridio what to do</span></span><Mic size={17} aria-hidden />
       </button>
       {open && <CommandDialog onClose={() => setOpen(false)} />}
     </>
@@ -68,6 +69,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
   const { branches, unread, error: unreadable } = useLibrary();
   const [text, setText] = useState("");
   const [stage, setStage] = useState<Stage>();
+  const [earlier, setEarlier] = useState<Done[]>([]);
   const [hits, setHits] = useState<Hit[]>([]);
   const [file, setFile] = useState<ReactNode>(null);
   const { busy, error, run } = useAction();
@@ -93,6 +95,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
   const ask = (words: string) => {
     setText(words);
     setStage(undefined);
+    setEarlier([]);
     const intents = understand(words);
     void run(() => plan(intents.length > 0 ? intents : [{ do: "find", what: words }]));
   };
@@ -100,12 +103,16 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
     void run(async () => {
       const done = await confirm.run(chosen);
       setStage({ done });
+      if (done.interrupted) return;
       if (done.open) go(done.open === drive.home ? "/drive" : `/drive/${done.open}`);
       // A second request may be about what the first one just made.
       if (next.length > 0) {
         const fresh = await drive.everything();
         await library.sync(fresh, drive.home);
-        setStage({ plan: await prepare(next[0]!, { drive, library, branches: fresh, here: done.open ?? here, owner: ownerSigner }), next: next.slice(1) });
+        const following = await prepare(next[0]!, { drive, library, branches: fresh, here: done.open ?? here, owner: ownerSigner });
+        // Keep receipts and links available while the next step is reviewed.
+        if (done.shared || done.sale) setEarlier((previous) => [done, ...previous]);
+        setStage({ plan: following, next: next.slice(1) });
       }
     });
   const openEntry = ({ file: found, folder }: Entry) => {
@@ -122,7 +129,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
         if (!busy && text.trim()) ask(text);
       }} className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:pl-5 sm:pr-2.5">
         <Search size={19} className="hidden shrink-0 text-muted sm:block" aria-hidden />
-        <input ref={box} autoFocus readOnly={busy} enterKeyHint="send" value={text} onChange={(event) => (setText(event.target.value), setStage(undefined))} placeholder="Share my project folder with the team until Friday" aria-label="Search, or tell Meridio what to do"
+        <input ref={box} autoFocus readOnly={busy} enterKeyHint="send" value={text} onChange={(event) => (setText(event.target.value), setStage(undefined), setEarlier([]))} placeholder="Share my project folder with the team until Friday" aria-label="Search, or tell Meridio what to do"
           className="min-h-12 min-w-0 flex-1 bg-transparent px-2 text-[17px] outline-none placeholder:text-muted/60" />
         <VoiceButton onWords={ask} />
         <Button type="submit" variant="primary" className="min-h-11 shrink-0 max-sm:px-3" disabled={!text.trim()} busy={busy} title="Send to Meridio (Enter)">
@@ -145,13 +152,15 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
           <PlanView plan={stage.plan} busy={busy} onOpen={openEntry} onFile={setFile}
             onAnswer={(intent) => void run(() => plan([intent, ...stage.next]))} onAsk={ask} onAgree={(confirm, chosen) => agree(confirm, chosen, stage.next)} onCancel={() => setStage(undefined)} />
         )}
-        {stage && "done" in stage && (
-          <div className="flex flex-col gap-3">
-            <p className="flex items-center gap-2 font-medium"><Check size={18} className="shrink-0 text-private" aria-hidden />{stage.done.text}</p>
-            {stage.done.link && <SendLink url={`${location.origin}/l#${stage.done.link}`} title="A file for you" />}
-            {stage.done.sale && <SendLink url={shopLink(stage.done.sale)} title="For sale on Meridio" />}
+        {(stage && "done" in stage ? [stage.done, ...earlier] : earlier).map((done) => (
+          <div key={done.shared?.transactions[0]?.tx ?? done.sale ?? done.text} className="flex flex-col gap-3">
+            {done.interrupted && <p role="alert" className="bg-danger-soft px-4 py-3 text-sm text-danger">{done.text}</p>}
+            {!done.shared && <p className="flex items-center gap-2 font-medium"><Check size={18} className="shrink-0 text-private" aria-hidden />{done.text}</p>}
+            {done.link && <SendLink url={`${location.origin}/l#${done.link}`} title="A file for you" />}
+            {done.shared && <AccessReceipt {...done.shared} />}
+            {done.sale && <SendLink url={shopLink(done.sale)} title="For sale on Meridio" />}
           </div>
-        )}
+        ))}
       </div>
       <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[13px] text-muted">
         <ShieldCheck size={15} className="shrink-0" aria-hidden />
@@ -255,9 +264,10 @@ function Question({ plan, onAnswer }: { plan: Extract<Plan, { kind: "ask" }>; on
 /** Exactly what will happen, and to what. Nothing happens before the person agrees. */
 function ConfirmView({ plan, busy, onAgree, onCancel }: { plan: Confirm; busy: boolean; onAgree: (plan: Confirm, chosen: string[]) => void; onCancel: () => void }) {
   const { receipts } = useApp();
-  const [chosen, setChosen] = useState(plan.chosen);
+  const [selection, setSelection] = useState({ plan, chosen: plan.chosen });
+  const chosen = selection.plan === plan ? selection.chosen : plan.chosen;
   const only = plan.pick === "one";
-  const toggle = (id: string) => setChosen((now) => (only ? [id] : now.includes(id) ? now.filter((other) => other !== id) : [...now, id]));
+  const toggle = (id: string) => setSelection({ plan, chosen: only ? [id] : chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id] });
   return (
     <form className="flex flex-col gap-4" onSubmit={(event) => (event.preventDefault(), onAgree(plan, chosen))}>
       <h2 className="text-xl font-semibold tracking-tight">{plan.title}</h2>

@@ -1,4 +1,4 @@
-import type { LinkFile, OpenedLink } from "@meridio/core";
+import { DriveError, isDriveError, type LinkFile, type OpenedLink } from "@meridio/core";
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
@@ -7,7 +7,8 @@ import { Content } from "../components/FilePreview.tsx";
 import { FileIcon } from "../components/rows.tsx";
 import { Button, ErrorNote, Skeleton, Wordmark } from "../components/ui.tsx";
 import { drive, useAction } from "../lib/app.tsx";
-import { formatBytes, formatUntil } from "../lib/format.ts";
+import { useExpiry } from "../lib/expiry.ts";
+import { formatBytes, formatDate } from "../lib/format.ts";
 import { saveBlob, saveTogether } from "../lib/save.ts";
 
 /** What somebody sees when they open a link. They don't need an account. */
@@ -20,14 +21,22 @@ function SharedFiles({ fragment }: { fragment: string }) {
   const [opened, setOpened] = useState<OpenedLink>();
   const [error, setError] = useState<unknown>();
   const saving = useAction();
-  useEffect(() => void drive.openLink(fragment).then(setOpened, setError), [fragment]);
+  useEffect(() => {
+    let active = true;
+    void drive.openLink(fragment).then((data) => { if (active) setOpened(data); }, (problem) => { if (active) setError(problem); });
+    return () => { active = false; };
+  }, [fragment]);
+  useExpiry(opened?.until, () => {
+    setOpened(undefined);
+    setError(new DriveError("no-access"));
+  });
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-7 px-5 py-8">
       <Link href="/" className="w-fit"><Wordmark /></Link>
       {error ? <ErrorNote error={error} /> : !opened && <Skeleton />}
       {opened && (
         <main className="flex flex-col gap-6 [overflow-wrap:anywhere]">
-          <div><h1 className="text-3xl font-bold tracking-[-0.04em]">{opened.name}</h1><p className="mt-2 text-sm text-muted">{formatUntil(opened.until)}. Opened on this device, so nobody in between can read it.</p></div>
+          <div><h1 className="text-3xl font-bold tracking-[-0.04em]">{opened.name}</h1><p className="mt-2 text-sm text-muted">{opened.until === null ? "No end date" : `Access ends ${formatDate(opened.until)}`}. Files are decrypted on this device.</p></div>
           {opened.files.length > 1 && <Button className="w-fit" busy={saving.busy} onClick={() => void saving.run(() => saveTogether(opened.name, opened.files))}><Download size={16} aria-hidden />Download all</Button>}
           <ErrorNote error={saving.error} />
           {opened.files.length === 0 && <p>There are no files in here yet.</p>}
@@ -43,7 +52,14 @@ function OpenedFile({ file, open }: { file: LinkFile; open: boolean }) {
   const [blob, setBlob] = useState<Blob>();
   const { busy, error, run } = useAction();
   const load = async () => {
-    const loaded = blob ?? (await file.load());
+    if (blob) {
+      await file.checkAccess().catch((problem: unknown) => {
+        if (isDriveError(problem) && (problem.code === "no-access" || problem.code === "not-found")) setBlob(undefined);
+        throw problem;
+      });
+      return blob;
+    }
+    const loaded = await file.load();
     setBlob(loaded);
     return loaded;
   };

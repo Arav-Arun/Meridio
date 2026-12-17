@@ -2,7 +2,7 @@ import { formatAmount, parseAmount, type NewSale, type Place } from "@meridio/co
 import { Plus, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { drive, network, useAction, useApp, useLoad } from "../lib/app.tsx";
-import { splitPrice } from "../lib/split.ts";
+import { payeeProblem, splitPrice } from "../lib/split.ts";
 import { tokenName } from "../lib/format.ts";
 import { SendLink } from "./SendLink.tsx";
 import { Button, Dialog, ErrorNote, Field, inputClass, Picker, Skeleton } from "./ui.tsx";
@@ -58,7 +58,8 @@ function SellForm({ place, name, onClose, onMade }: Props & { onMade: (id: strin
 
   const amount = parseAmount(price);
   const split = amount ? splitPrice(amount, others.map((other) => other.percent)) : null;
-  const ready = split && title.trim() !== "" && others.every((other) => other.name);
+  const problem = payeeProblem(me?.name ?? "", others.map((other) => other.name));
+  const ready = me?.name && split && title.trim() !== "" && !problem;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || !amount || !split) return;
@@ -94,7 +95,7 @@ function SellForm({ place, name, onClose, onMade }: Props & { onMade: (id: strin
             <button type="button" aria-label="Remove" className="p-2 text-muted hover:bg-paper" onClick={() => setOthers((all) => all.filter((_, at) => at !== i))}><X size={16} aria-hidden /></button>
           </div>
         ))}
-        <p role="status" className="text-[13px] text-muted">{!amount ? "Enter a positive price such as 2.50." : !split ? "Use up to two decimal places. Keep the total below 100% and give each person at least one token unit." : `You get ${split.percent}% (${formatAmount(split.seller)} ${tokenName(token)}) per sale. Stellar pays everyone together.`}</p>
+        <p role="status" className="text-[13px] text-muted">{problem ?? (!amount ? "Enter a positive price such as 2.50." : !split ? "Use up to two decimal places. Keep the total below 100% and give each person at least one token unit." : `You get ${split.percent}% (${formatAmount(split.seller)} ${tokenName(token)}) per sale. Stellar pays everyone together.`)}</p>
         {others.length < 9 && <Button variant="quiet" className="self-start px-2" onClick={() => setOthers((all) => [...all, { name: "", percent: "10" }])}><Plus size={16} aria-hidden />Add someone</Button>}
       </div>
       <ErrorNote error={error} />

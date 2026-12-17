@@ -1,6 +1,7 @@
 import { ChevronLeft, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
+import { type ButtonHTMLAttributes, Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
+import { menuPosition } from "../lib/drive-view.ts";
 import { explain } from "../lib/errors.ts";
 import { cx } from "../lib/format.ts";
 
@@ -39,10 +40,15 @@ export function Button({ variant, busy = false, className, children, disabled, t
 export const ButtonPair = ({ children }: { children: ReactNode }) => <div className="flex gap-2 max-sm:*:flex-auto max-sm:*:px-2 max-sm:*:whitespace-nowrap">{children}</div>;
 
 interface DialogProps {
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+}
+
+/** Allow wrapping at separators without changing the name copied from the page. */
+export function FileName({ name }: { name: string }) {
+  return name.split(/(?<=_)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
 }
 
 /** A modal built on the browser's own <dialog>, which handles focus, Escape and the backdrop. */
@@ -103,16 +109,58 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
 
 /** A small menu that closes when something in it is chosen or the focus moves away. */
 export function Menu({ label, icon, children, className }: { label: string; icon: ReactNode; children: ReactNode; className?: string }) {
+  const root = useRef<HTMLDetailsElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const details = root.current!;
+    const menu = panel.current!;
+    const trigger = details.querySelector("summary")!;
+    const workspace = details.closest(".workspace");
+    const header = workspace?.querySelector("header");
+    const nav = workspace?.querySelector(":scope > nav");
+    const place = () => {
+      const anchor = trigger.getBoundingClientRect();
+      const top = (header?.getBoundingClientRect().bottom ?? 0) + 8;
+      const bottom = innerHeight - (nav?.clientHeight ?? 0) - 8;
+      if (anchor.bottom < top || anchor.top > bottom) {
+        details.open = false;
+        return;
+      }
+      const position = menuPosition(anchor, menu.offsetWidth, menu.scrollHeight + 2, {
+        width: document.documentElement.clientWidth, top, bottom,
+      });
+      menu.style.maxHeight = position.maxHeight + "px";
+      menu.style.top = position.top + "px";
+      menu.style.left = position.left + "px";
+    };
+    const outside = (event: Event) => {
+      if (!details.contains(event.target as Node)) details.open = false;
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
   return (
-    <details
-      className="relative"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    <details ref={root} onToggle={(event) => setOpen(event.currentTarget.open)}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
       }}
     >
       <summary aria-label={label} className={cx("list-none [&::-webkit-details-marker]:hidden", className)}>{icon}</summary>
-      <div
-        className="absolute right-0 top-full z-20 mt-1.5 grid min-w-52 border border-ink bg-card p-1.5"
+      <div ref={panel}
+        className={cx("fixed z-40 grid w-60 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain border border-ink bg-card p-1.5 shadow-lg", !open && "invisible")}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a,button")) event.currentTarget.closest("details")!.open = false;
         }}
@@ -123,7 +171,7 @@ export function Menu({ label, icon, children, className }: { label: string; icon
   );
 }
 
-const MENU_ITEM = "flex items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-action-soft disabled:opacity-50";
+const MENU_ITEM = "flex max-sm:min-h-11 items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-action-soft disabled:opacity-50";
 
 export function MenuItem({ icon, danger = false, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; danger?: boolean }) {
   return <button {...rest} type="button" className={cx(MENU_ITEM, danger && "text-danger hover:bg-danger-soft")}>{icon}{children}</button>;
@@ -141,7 +189,7 @@ export function Chip({ children, tone = "plain" }: { children: ReactNode; tone?:
 /** Choices where exactly one is picked. */
 export function Picker<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (value: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap border border-ink">
+    <div role="radiogroup" aria-label={label} className={cx("border border-ink", options.length === 6 ? "grid grid-cols-3 sm:grid-cols-6" : "flex flex-wrap")}>
       {options.map(([option, name]) => (
         <button
           key={option}
@@ -149,7 +197,7 @@ export function Picker<T extends string | number>({ label, value, options, onPic
           role="radio"
           aria-checked={option === value}
           onClick={() => onPick(option)}
-          className={cx("flex-1 whitespace-nowrap px-2.5 py-2 text-[13px] font-medium", option === value ? "bg-ink text-white" : "text-muted hover:text-ink")}
+          className={cx("min-h-10 flex-1 whitespace-nowrap px-1.5 py-2 text-[13px] font-medium", option === value ? "bg-ink text-white" : "text-muted hover:text-ink")}
         >
           {name}
         </button>

@@ -235,7 +235,7 @@ export const newRecord = (name: string, kind: FolderKind = "folder"): ChildRecor
   half: toBase64Url(random(32)),
 });
 
-export async function makeFolder(ctx: Context, parent: string | null, child: ChildRecord, wanted: NewFolder, report: Report): Promise<void> {
+export async function makeFolder(ctx: Context, parent: string | null, child: ChildRecord, wanted: NewFolder, report: Report): Promise<string> {
   const { account, identity } = ctx.session;
   const { files = [], folders = [], follows = true, guest } = wanted;
   const { id, kind, name, half } = child;
@@ -266,6 +266,7 @@ export async function makeFolder(ctx: Context, parent: string | null, child: Chi
   report({ label: guest ? "Made and shared on Stellar" : "Folder made on Stellar", tx });
   ctx.halves.set(id, halfA);
   ctx.actors.set(id, Promise.resolve(actor));
+  return tx;
 }
 
 /** My drive lists a person's own folders and teams. It is made once, the first time they sign in. */
@@ -298,13 +299,14 @@ export async function addFolder(ctx: Context, parent: string, child: ChildRecord
  * Makes a folder and lists it above at the same time, which saves waiting for Stellar twice. If it couldn't be made, it
  * leaves the list again, so nothing points at a folder that isn't there.
  */
-export async function together(make: () => Promise<void>, list: () => Promise<void>, unlist: () => Promise<void>): Promise<void> {
+export async function together<T>(make: () => Promise<T>, list: () => Promise<void>, unlist: () => Promise<void>): Promise<T> {
   const [made, listed] = await Promise.allSettled([make(), list()]);
   if (made.status === "rejected") {
     if (listed.status === "fulfilled") await unlist().catch(() => undefined);
     throw made.reason;
   }
   if (listed.status === "rejected") throw listed.reason;
+  return made.value;
 }
 
 export async function page(ctx: Context, id: string): Promise<FolderPage> {

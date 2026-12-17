@@ -19,6 +19,9 @@ export type DriveErrorCode =
   | "signed-out"
   | "wrong-keys"
   | "too-little"
+  | "already-open"
+  | "checkout-busy"
+  | "duplicate-payee"
   /** The address doesn't exist on Stellar, or hasn't agreed to hold this token. */
   | "cannot-receive"
   | "already-linked"

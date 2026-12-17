@@ -1,10 +1,11 @@
-import { fromHex, toBase64Url } from "../bytes.ts";
+import { fromHex, toBase64Url, toHex } from "../bytes.ts";
 import { driveInterface, transfer } from "../chain.ts";
 import { type Listing, readEnvelope } from "../document.ts";
 import { Role } from "../generated/drive.ts";
 import { sharingOf, view, viewAs } from "./actors.ts";
 import { DriveError } from "./errors.ts";
 import { change, halfOf, homeId, open, teamNote, toFolder } from "./folders.ts";
+import { payoutsFor } from "./offers.ts";
 import type { Context } from "./session.ts";
 import { acceptOwnership, closeToStrangers } from "./sharing.ts";
 import type { Folder, OwnerSigner, Person, Sale } from "./types.ts";
@@ -71,7 +72,10 @@ export async function accept(ctx: Context, key: OwnerSigner, id: string): Promis
 
 export interface ForSale extends Omit<Sale, "payees"> {
   id: string;
+  /** The encrypted folder the buyer reviewed. */
+  content: string;
   seller: Person;
+  payouts: { to: string; amount: bigint }[];
   listing: Listing;
   /** Whether programs can buy it over x402, which pays one seller. */
   forAgents: boolean;
@@ -88,34 +92,39 @@ export async function forSale(ctx: Context, id: string): Promise<ForSale> {
   const [terms] = offer;
   if (!terms || !listing) throw new DriveError("not-found");
   const { price, token, days } = terms;
-  return { id, price, token, days, listing, seller: await ctx.person(seen.owner), forAgents: terms.payees.length === 1, mine: seen.access.role !== Role.None };
+  return { id, price, token, days, listing, payouts: payoutsFor(terms), content: toHex(seen.folder.content), seller: await ctx.person(seen.owner), forAgents: terms.payees.length === 1, mine: seen.access.role !== Role.None };
 }
 
 /** One approval covers the price and who gets it. If any part fails, no money moves. */
-export async function buy(ctx: Context, key: OwnerSigner, quote: Pick<ForSale, "id" | "price" | "token" | "days">): Promise<void> {
+export async function buy(ctx: Context, key: OwnerSigner, quote: ForSale): Promise<string> {
   const { id, price, token, days } = quote;
   const { account } = ctx.session;
-  const { offer } = await sharingOf(ctx, id);
+  const [{ offer }, seen] = await Promise.all([sharingOf(ctx, id), viewAs(ctx, id, account)]);
+  // The contract supports renewals. Checkout only offers a first purchase.
+  if (seen.access.role !== Role.None) throw new DriveError("already-open");
   const [terms] = offer;
-  if (!terms || terms.price !== price || terms.token !== token || terms.days !== days) {
+  if (!terms || terms.price !== price || terms.token !== token || terms.days !== days ||
+      seen.owner !== quote.seller.account || toHex(seen.folder.content) !== quote.content) {
     throw new DriveError("stale", "The offer changed");
   }
+  const payouts = payoutsFor(terms);
+  if (payouts.length !== quote.payouts.length || payouts.some(({ to, amount }, i) =>
+    to !== quote.payouts[i]!.to || amount !== quote.payouts[i]!.amount)) {
+    throw new DriveError("stale", "The payment split changed");
+  }
   if ((await ctx.chain.balance(terms.token, account)) < price) throw new DriveError("too-little");
-  await ctx.receipts.run("Buy", async (report) => {
-    let left = price;
-    const payments = terms.payees.map(({ to, share }, i) => {
-      const part = i === terms.payees.length - 1 ? left : (price * BigInt(share)) / 10_000n;
-      left -= part;
-      return transfer(terms.token, account, to, part, "");
-    });
+  if (ctx.session.account !== account) throw new DriveError("signed-out");
+  return ctx.receipts.run("Buy", async (report) => {
     const call = {
       contract: ctx.chain.network.drive,
       method: "buy",
       args: driveInterface.args("buy", { by: account, id: fromHex(id, 32), price, days }),
       says: "Pay for a folder and open it.",
-      calls: payments.filter((_, i) => terms.payees[i]!.share > 0),
+      calls: payouts.map(({ to, amount }) => transfer(token, account, to, amount, "")),
     };
-    report({ label: "Paid on Stellar", tx: await ctx.sendAsOwner(key, call) });
+    const tx = await ctx.sendAsOwner(key, call);
+    report({ label: "Paid on Stellar", tx });
     ctx.actors.delete(id);
+    return tx;
   });
 }

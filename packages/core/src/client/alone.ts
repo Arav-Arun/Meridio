@@ -30,26 +30,23 @@ export async function standIn(ctx: Context, { folder, file }: FilePlace): Promis
 
 /**
  * Makes sure a file has its own folder. A guest can get in with the same transaction, which is how sharing a file for
- * the first time takes one step instead of two. `letIn` says whether that happened.
+ * the first time takes one step instead of two. `sharedTx` identifies that grant.
  */
-export async function ensureAlone(ctx: Context, { folder, file }: FilePlace, report: Report, invite?: (child: ChildRecord) => Promise<Guest>): Promise<{ id: string; letIn: boolean }> {
+export async function ensureAlone(ctx: Context, { folder, file }: FilePlace, report: Report, invite?: (child: ChildRecord) => Promise<Guest>): Promise<{ id: string; sharedTx?: string }> {
   const { contents, view: parent } = await open(ctx, folder);
   const { alone, ...record } = find(contents, file);
-  if (alone && (await isThere(ctx, alone.id))) return { id: alone.id, letIn: false };
+  if (alone && (await isThere(ctx, alone.id))) return { id: alone.id };
   const child = alone ?? (await standIn(ctx, { folder, file }));
   // A guard wants a signature over the folder's history, which starts only once the folder is there.
   const guest = parent.guard ? undefined : await invite?.(child);
   const make = () => makeFolder(ctx, folder, child, { files: [record], ...(guest && { guest }) }, report);
-  if (alone) await make();
-  else {
-    await together(
-      make,
-      () => change(ctx, folder, report, (latest) => void (find(latest, file).alone = child)),
-      () => change(ctx, folder, report, (latest) => void delete find(latest, file).alone),
-    );
-  }
+  const tx = alone ? await make() : await together(
+    make,
+    () => change(ctx, folder, report, (latest) => void (find(latest, file).alone = child)),
+    () => change(ctx, folder, report, (latest) => void delete find(latest, file).alone),
+  );
   ctx.planned.delete(`${folder}/${file}`);
-  return { id: child.id, letIn: guest !== undefined };
+  return { id: child.id, ...(guest && { sharedTx: tx }) };
 }
 
 const isThere = (ctx: Context, id: string): Promise<boolean> =>

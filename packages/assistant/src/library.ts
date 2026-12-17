@@ -70,6 +70,8 @@ export class Library {
   private readonly embed: Embed;
   private kept: Promise<Kept> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
+  private generation = 0;
+  private writing: Promise<void> | undefined;
 
   constructor(store: DeviceStore, readText: ReadText, embed: Embed) {
     this.store = store;
@@ -79,19 +81,28 @@ export class Library {
 
   /** Learns what's new and forgets what's gone. Names can be searched at once, and contents as they are read. */
   sync(branches: Branch[], home: string, onProgress?: (left: number) => void): Promise<void> {
-    const run = this.queue.then(() => this.read(branches.flatMap((branch) => toEntries(branch, home)), onProgress));
+    const generation = this.generation;
+    const run = this.queue.then(() => {
+      if (generation === this.generation) return this.read(branches.flatMap((branch) => toEntries(branch, home)), generation, onProgress);
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  async forget(): Promise<void> {
+  forget(): Promise<void> {
+    // Invalidate slow reads immediately. Only a store write already in flight needs to finish before deletion.
+    this.generation++;
     this.entries = [];
     this.kept = undefined;
-    await this.store.delete(STORE);
+    const clear = (this.writing ?? Promise.resolve()).catch(() => undefined).then(() => this.store.delete(STORE));
+    this.writing = clear;
+    this.queue = clear;
+    return clear;
   }
 
-  private async read(fresh: Entry[], onProgress?: (left: number) => void): Promise<void> {
+  private async read(fresh: Entry[], generation: number, onProgress?: (left: number) => void): Promise<void> {
     const kept = await (this.kept ??= this.load());
+    if (generation !== this.generation) return;
     for (const entry of fresh) {
       const known = kept[entry.key];
       if (known) Object.assign(entry, { text: known.text, vectors: known.vectors.map((vector) => new Int8Array(fromBase64(vector).buffer)) });
@@ -102,7 +113,9 @@ export class Library {
     for (const [done, entry] of unread.entries()) {
       onProgress?.(unread.length - done);
       const text = entry.file ? (await this.readText(entry.file).catch(() => "")).slice(0, MAX_TEXT) : "";
+      if (generation !== this.generation) return;
       const vectors = (await this.embed(pieces(entry, text)).catch(() => [])).map(shrink);
+      if (generation !== this.generation) return;
       Object.assign(entry, { text, vectors });
       // Without its meaning, the entry is tried again next time.
       if (vectors.length > 0) kept[entry.key] = { text, vectors: vectors.map((vector) => toBase64(new Uint8Array(vector.buffer as ArrayBuffer))) };
@@ -111,7 +124,10 @@ export class Library {
     const current = new Set(fresh.map(({ key }) => key));
     const gone = Object.keys(kept).filter((key) => !current.has(key));
     for (const key of gone) delete kept[key];
-    if (unread.length > 0 || gone.length > 0) await this.store.set(STORE, utf8(JSON.stringify(kept)));
+    if (unread.length > 0 || gone.length > 0) {
+      this.writing = this.store.set(STORE, utf8(JSON.stringify(kept)));
+      await this.writing;
+    }
   }
 
   private async load(): Promise<Kept> {
@@ -121,9 +137,11 @@ export class Library {
 
   /** Best first. Words find what was named, meaning finds what was worded differently, and files with both come first. */
   async search(query: string, among: Entry[] = this.entries): Promise<Hit[]> {
+    const generation = this.generation;
     const words = wordsOf(query).filter((word) => !COMMON.has(word));
     const wanted = words.length > 0 ? words : wordsOf(query);
     const [meaning] = among.some((entry) => entry.vectors.length > 0) ? (await this.embed([query]).catch(() => [])).map(shrink) : [];
+    if (generation !== this.generation) return [];
     const rarity = new Map(wanted.map((word) => [word, Math.log(1 + among.length / (1 + among.filter((entry) => wordMatch(word, entry) > 0).length))]));
     const total = [...rarity.values()].reduce((sum, value) => sum + value, 0) || 1;
     return among

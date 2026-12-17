@@ -9,7 +9,7 @@ interface Props {
   address: string;
   title: ReactNode;
   subtitle?: ReactNode;
-  role: RoleName;
+  role: RoleName | null;
   until: number | null;
   state?: Member["state"];
   actions?: ReactNode;
@@ -34,12 +34,12 @@ export function Ticket({ address, title, subtitle, role, until, state = "active"
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-3 pl-4 pr-3">
         <div className="min-w-0 flex-1 basis-40">
           <p className="truncate font-semibold">{href ? <Link href={href} className="after:absolute after:inset-0">{title}</Link> : title}</p>
-          {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
+          {subtitle && <p className="text-sm text-muted [overflow-wrap:anywhere]">{subtitle}</p>}
         </div>
         <div className="flex items-center justify-between gap-3 max-sm:grow">
           <div className="sm:text-right">
-            <p className="text-sm font-semibold">{ROLE[role]}</p>
-            <p className="text-sm text-muted" title={until === null ? undefined : formatDate(until)}>{state === "waiting" ? "Not started yet" : formatUntil(until)}</p>
+            <p className="text-sm font-semibold">{role ? ROLE[role] : "Offer pending"}</p>
+            {role && <p className="text-sm text-muted" title={until === null ? undefined : formatDate(until)}>{state === "waiting" ? "Not started yet" : formatUntil(until)}</p>}
           </div>
           {actions}
         </div>

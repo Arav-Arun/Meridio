@@ -47,12 +47,14 @@ await step("Deleting a folder ends access to what was shared inside it", async (
   await ana.share({ folder: inner.id }, friend, viewer);
   const link = await ana.shareByLink({ folder: inner.id, file: hotel!.id }, viewer);
   const visitor = connect();
-  assert.equal((await visitor.openLink(link)).files.length, 1);
+  const opened = await visitor.openLink(link);
+  assert.equal(opened.files.length, 1);
   assert.equal((await rahul.page(inner.id)).files.length, 1);
   assert.equal((await ana.openInside(trip.id)).length, 2);
   await ana.deleteFolder(trip);
   await assert.rejects(rahul.page(inner.id), refused("no-access"));
   await assert.rejects(visitor.openLink(link), refused("no-access"));
+  await assert.rejects(opened.files[0]!.load(), refused("no-access"));
   assert.equal((await ana.sharedThings()).length, 0);
 });
 

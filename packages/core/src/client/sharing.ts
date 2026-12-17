@@ -3,12 +3,12 @@ import { toCid } from "../blocks.ts";
 import { lockFor } from "../boxes.ts";
 import { driveInterface } from "../chain.ts";
 import { seal } from "../crypto.ts";
-import { type Action, type Grant, Role, type Rule, type Sharing } from "../generated/drive.ts";
+import { type Action, type Grant, type Offer, Role, type Rule, type Sharing } from "../generated/drive.ts";
 import { readEntry } from "../history.ts";
 import { guardKey } from "../identity.ts";
 import { isAddress, shortAddress } from "../names.ts";
 import { DriveError } from "./errors.ts";
-import { activity } from "./activity.ts";
+import { type Activity, activity } from "./activity.ts";
 import { act, sharingOf, view } from "./actors.ts";
 import { ensureAlone } from "./alone.ts";
 import { addFolder, approve, change, halfOf, homeId, lock, newRecord, noteBytes, open, ownerBox, type Report, roleName, teamNoteKey } from "./folders.ts";
@@ -32,9 +32,9 @@ interface Guest {
   to?: Bytes;
 }
 
-export async function share(ctx: Context, place: Place, who: Person, terms: ShareTerms): Promise<void> {
-  await ctx.receipts.run(`Share with ${who.name ?? shortAddress(who.account)}`, async (report) => {
-    await letIn(ctx, place, { label: who.account, to: await ctx.boxKey(who.account) }, terms, report);
+export async function share(ctx: Context, place: Place, who: Person, terms: ShareTerms): Promise<string> {
+  return ctx.receipts.run(`Share with ${who.name ?? shortAddress(who.account)}`, async (report) => {
+    return (await letIn(ctx, place, { label: who.account, to: await ctx.boxKey(who.account) }, terms, report)).tx;
   });
 }
 
@@ -47,33 +47,34 @@ export async function request(ctx: Context, what: string, who: Person, until: nu
   });
 }
 
-export async function shareWithTeam(ctx: Context, id: string, team: string, terms: ShareTerms): Promise<void> {
-  await ctx.receipts.run("Share with a team", async (report) => {
+export async function shareWithTeam(ctx: Context, id: string, team: string, terms: ShareTerms): Promise<string> {
+  return ctx.receipts.run("Share with a team", async (report) => {
     const note = await ctx.blocks.put(await seal(teamNoteKey(await halfOf(ctx, team)), noteBytes(await noteFor(ctx, id))));
     report({ label: "Key half locked for the team, then stored", cid: toCid(note) });
     const grant = grantOf(terms, note);
     const approval = await approve(ctx, id, { tag: "SharedWithTeam", values: [fromHex(team, 32), grant] });
     const tx = await act(ctx, id, "share_team", { id: fromHex(id, 32), team: fromHex(team, 32), grant, approval }, "Share a folder with a team.");
     report({ label: "Access recorded on Stellar", tx });
+    return tx;
   });
 }
 
 /** Gives somebody who is already in more time, or less. Buyers buy again instead, and a link is made again. */
-export const changeEnd = (ctx: Context, id: string, { kind, id: team, account, label, role }: Member, until: number): Promise<void> =>
+export const changeEnd = (ctx: Context, id: string, { kind, id: team, account, label, role }: Member, until: number): Promise<string> =>
   kind === "team" ? shareWithTeam(ctx, id, team, { role, until }) : share(ctx, { folder: id }, { account: account!, name: label }, { role, until });
 
 export const canChangeEnd = ({ kind, account, until }: Member): boolean => until !== null && (kind === "team" || (kind === "person" && account !== undefined));
 
 /** A link is a pass that nobody's name is on. Its secret stays after the #, which browsers never send to a server. */
-export async function shareByLink(ctx: Context, place: Place, terms: ShareTerms): Promise<string> {
+export async function createLink(ctx: Context, place: Place, terms: ShareTerms): Promise<{ link: string; tx: string }> {
   return ctx.receipts.run("Make a link", async (report) => {
-    const { id, seed } = await letIn(ctx, place, { label: A_LINK }, terms, report);
-    return `${id}.${toBase64Url(seed!)}`;
+    const { id, seed, tx } = await letIn(ctx, place, { label: A_LINK }, terms, report);
+    return { link: `${id}.${toBase64Url(seed!)}`, tx };
   });
 }
 
 /** Lets somebody into a folder, or into a file through the folder that stands for it. */
-async function letIn(ctx: Context, { folder, file }: Place, guest: Guest, terms: ShareTerms, report: Report): Promise<{ id: string; seed?: Bytes }> {
+async function letIn(ctx: Context, { folder, file }: Place, guest: Guest, terms: ShareTerms, report: Report): Promise<{ id: string; tx: string; seed?: Bytes }> {
   let id = folder;
   if (file) {
     let first: NewPass | undefined;
@@ -81,7 +82,7 @@ async function letIn(ctx: Context, { folder, file }: Place, guest: Guest, terms:
       first = await passFor(ctx, (await view(ctx, folder)).owner, child, guest, report);
       return { who: first.address, grant: grantOf(terms, first.note) };
     });
-    if (made.letIn) return { id: made.id, seed: first!.seed };
+    if (made.sharedTx) return { id: made.id, tx: made.sharedTx, seed: first!.seed };
     id = made.id;
   }
   const pass = (await passAlready(ctx, id, guest)) ?? (await passFor(ctx, (await view(ctx, id)).owner, await noteFor(ctx, id), guest, report));
@@ -89,7 +90,7 @@ async function letIn(ctx: Context, { folder, file }: Place, guest: Guest, terms:
   const approval = await approve(ctx, id, { tag: "Shared", values: [pass.address, grant] });
   const tx = await act(ctx, id, "share", { id: fromHex(id, 32), who: pass.address, grant, approval }, "Share a folder.");
   report({ label: "Access recorded on Stellar, without saying whose", tx });
-  return { id, ...(pass.seed && { seed: pass.seed }) };
+  return { id, tx, ...(pass.seed && { seed: pass.seed }) };
 }
 
 /** Changing somebody's role or end date keeps the pass they have, so they never have two. Every link is new. */
@@ -247,11 +248,14 @@ export async function closeToStrangers(ctx: Context, id: string, report: Report)
   await change(ctx, id, report, () => undefined, { listing: undefined, ...(!needed && { open: undefined }) });
 }
 
-/** Somebody who paid must never lose access because our server forgot them, so only a complete history can say no. */
-async function hasBuyers(ctx: Context, id: string): Promise<boolean> {
-  const { genuine } = await activity(ctx, id);
-  return !genuine || (await buyers(ctx, id)).some(({ state }) => state === "active");
+// Cleanup follows an on-chain change. Its verified timestamp is a safe lower bound on ledger time.
+export function needsBuyerAccess({ genuine, entries }: Activity): boolean {
+  if (!genuine) return true;
+  const latest = BigInt(entries[0]?.at ?? 0);
+  return entries.some(({ action }) => action.tag === "Bought" && (action.values[1] === null || action.values[1] > latest));
 }
+
+const hasBuyers = async (ctx: Context, id: string) => needsBuyerAccess(await activity(ctx, id));
 
 /** Every file a buyer gets: those in the folder, and in the folders inside it that open to the same people. */
 async function filesForBuyers(ctx: Context, id: string): Promise<FileEntry[]> {
@@ -262,13 +266,12 @@ async function filesForBuyers(ctx: Context, id: string): Promise<FileEntry[]> {
   return branches.filter(({ folder }) => open.has(folder.id)).flatMap(({ files }) => files);
 }
 
-export async function sell(ctx: Context, id: string, { price, token, days, payees, listing }: NewSale): Promise<void> {
+export async function sell(ctx: Context, id: string, offer: Offer, listing: NewSale["listing"]): Promise<void> {
   await ctx.receipts.run(`Sell ${listing.title}`, async (report) => {
     const files = await filesForBuyers(ctx, id);
     await openToStrangers(ctx, id, report, { ...listing, files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0) });
     // Programs pay a single seller, so with several there's nothing for the shop to do.
-    if (payees.length === 1) await letShopIn(ctx, id, report);
-    const offer = { price, token, days, payees: payees.map(({ to, percent }) => ({ to, share: Math.round(percent * 100) })) };
+    if (offer.payees.length === 1) await letShopIn(ctx, id, report);
     const approval = await approve(ctx, id, { tag: "OfferSet", values: [offer] });
     const tx = await act(ctx, id, "sell", { id: fromHex(id, 32), offer, approval }, "Put a folder up for sale.");
     report({ label: "Offer recorded on Stellar", tx });
