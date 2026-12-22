@@ -5,8 +5,11 @@ import { ContractRefused, type Network } from "@meridio/core";
 /** Stellar says "try again later" when a ledger is full. */
 const SEND_TRIES = 6;
 const SEND_AGAIN_MS = 1_000;
-const CONFIRM_TRIES = 60;
+/** How long a transaction may wait to get in, in seconds. */
+const VALID_FOR = 60;
 const CONFIRM_EVERY_MS = 500;
+/** A little longer than that. Giving up earlier would report a failure for something that can still happen. */
+const CONFIRM_TRIES = ((VALID_FOR + 5) * 1000) / CONFIRM_EVERY_MS;
 /** 2 XLM. Ordinary calls cost a small part of this, so anything above it is somebody wasting our money. */
 const MAX_FEE = 20_000_000n;
 
@@ -64,7 +67,7 @@ export class Relayer {
     const account = await this.rpc.getAccount(payer.publicKey());
     const draft = new TransactionBuilder(account, { fee: String(Number(BASE_FEE) * 10), networkPassphrase: this.passphrase });
     for (const operation of operations) draft.addOperation(operation);
-    return draft.setTimeout(60).build();
+    return draft.setTimeout(VALID_FOR).build();
   }
 
   private async simulate(tx: Transaction): Promise<rpc.Api.SimulateTransactionSuccessResponse> {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type Blocks, boxKeys, type Bytes, openPass, passAddress, random, sha256, toHex } from "../src/index.ts";
-import { makePass, passesIn, readLinkNote, readPass } from "../src/client/passes.ts";
+import { makePass, passesIn, readLabel, readLinkNote, readPass } from "../src/client/passes.ts";
 
 function memory(): Blocks {
   const kept = new Map<string, Bytes>();
@@ -56,4 +56,14 @@ test("a note looks the same whoever it's for, and names nobody", async () => {
   const text = new TextDecoder().decode(one);
   for (const secret of ["Taxes", "CAAAA", "half"]) assert.equal(text.includes(secret), false);
   assert.equal((await readLinkNote(openPass(link.seed), two)).name, "A much longer name than the other one has");
+});
+
+test("a label that makes no sense is the same as none", async () => {
+  const blocks = memory();
+  const owner = boxKeys(random(32));
+  const labelled = async (label: string) => readLabel(owner, await blocks.get((await makePass(blocks, { label, about, seenBy: [boxKeys(random(32)).public, owner.public] })).note));
+  const ana = `C${"A".repeat(55)}`;
+  for (const label of [ana, "link", "shop"]) assert.equal(await labelled(label), label);
+  assert.equal(await labelled("not an account"), undefined);
+  for (const note of ["null", "{}", '{"labels":7}', '{"labels":[null]}', "nonsense"]) assert.equal(await readLabel(owner, new TextEncoder().encode(note)), undefined);
 });

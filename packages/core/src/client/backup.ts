@@ -7,7 +7,7 @@ import { loadContent } from "../content.ts";
 import { type Contents, type Envelope, openAsOwner, readContents } from "../document.ts";
 import { identityFrom } from "../identity.ts";
 import { isDriveError } from "./errors.ts";
-import { homeId, open } from "./folders.ts";
+import { change, homeId, open, type Opened } from "./folders.ts";
 import type { Context } from "./session.ts";
 
 const AT_ONCE = 6;
@@ -34,10 +34,19 @@ async function blocksOf(ctx: Context, id: string): Promise<Bytes[]> {
     throw error;
   });
   if (!opened) return [];
-  const { view, contents: { files, folders } } = opened;
+  const { view, contents: { files, folders } } = await lockedForMe(ctx, opened);
   const pieces = files.flatMap(({ versions }) => versions.flatMap(({ blocks }) => blocks.map(fromBase64Url)));
   const inside = [...folders.map((child) => child.id), ...files.flatMap(({ alone }) => alone?.id ?? [])];
   return [new Uint8Array(view.folder.content), ...pieces, ...(await Promise.all(inside.map((child) => blocksOf(ctx, child)))).flat()];
+}
+
+/** A folder somebody gave them is locked for its last owner until it's saved again, so the recovery key wouldn't open it. */
+async function lockedForMe(ctx: Context, opened: Opened): Promise<Opened> {
+  const { account, identity } = ctx.session;
+  const { id, view, envelope, contents: { name } } = opened;
+  if (view.owner !== account || (await openAsOwner(identity.boxes, envelope).then(() => true, () => false))) return opened;
+  await ctx.receipts.run(`Lock ${name} for its new owner`, (report) => change(ctx, id, report, () => undefined));
+  return open(ctx, id);
 }
 
 export interface RescuedFile {
@@ -50,6 +59,8 @@ export interface Rescued {
   files: RescuedFile[];
   /** Every folder with the version that was found, for comparing with Stellar. */
   folders: { id: string; version: number }[];
+  /** Folders this key doesn't open, by where they are. Everything else is still there. */
+  locked: string[][];
 }
 
 /** Opens a backup with nothing but the recovery key: no account, no server and no network. */
@@ -65,6 +76,7 @@ export async function rescue(file: Bytes, key: string): Promise<Rescued> {
   const contents = top && (await openAsOwner(boxes, top).then((secret) => readContents(top, secret)).catch(() => undefined));
   if (!contents) throw new Error("This recovery key doesn't open this backup");
 
+  const locked: Rescued["locked"] = [];
   const folders: Rescued["folders"] = [{ id: toHex(home.id), version: top.version }];
   const collect = async ({ files, folders: children }: Contents, path: string[]): Promise<RescuedFile[]> => {
     const here = files.map(({ versions }) => {
@@ -75,13 +87,19 @@ export async function rescue(file: Bytes, key: string): Promise<Rescued> {
       children.map(async (child) => {
         const envelope = newest.get(child.id);
         if (!envelope) return [];
+        const place = [...path, child.name];
+        const inner = await openAsOwner(boxes, envelope).then((secret) => readContents(envelope, secret)).catch(() => undefined);
+        if (!inner) {
+          locked.push(place);
+          return [];
+        }
         folders.push({ id: child.id, version: envelope.version });
-        return collect(await readContents(envelope, await openAsOwner(boxes, envelope)), [...path, child.name]);
+        return collect(inner, place);
       }),
     );
     return [...here, ...inside.flat()];
   };
-  return { files: await collect(contents, []), folders };
+  return { files: await collect(contents, []), folders, locked };
 }
 
 /** Documents are the only blocks that aren't encrypted as a whole. */

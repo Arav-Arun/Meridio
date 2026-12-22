@@ -313,7 +313,7 @@ async function revoke({ what, people }: Extract<Intent, { do: "revoke" }>, world
     notes: [
       "The keys change at once, so nothing can be opened or loaded again. Copies people already saved stay with them.",
       ...(hasBuyers ? ["People who paid keep what they bought."] : []),
-      ...(things.some(({ access: { above } }) => above?.members.length) ? ["People who get in through the folder above still can. Remove them there."] : []),
+      ...(things.some(({ access: { above } }) => above.length > 0) ? ["People who get in through the folder above still can. Remove them there."] : []),
     ],
     button: "Remove access",
     danger: true,
@@ -351,8 +351,7 @@ async function organize({ what, by }: Extract<Intent, { do: "organize" }>, world
     async run(chosen) {
       const wanted = sorted.filter(([label]) => chosen.includes(label)).map(([name, entries]) => ({ name, files: entries.map(({ file }) => file!.id) }));
       const plan = await world.drive.planGroups(source.id, wanted);
-      const moving = new Set(wanted.flatMap(({ files }) => files));
-      const alone = [...groups.values()].flat().flatMap(({ file }) => (moving.has(file!.id) && file!.alone) || []);
+      const alone = sorted.filter(([label]) => chosen.includes(label)).flatMap(([, entries]) => entries.flatMap(({ file }) => file!.alone ?? []));
       const limit: Limit = { actions: ["create", "commit", "relocate", "lock"], folders: [source.id, ...plan.map(({ into }) => into.id), ...alone], uses: plan.length + 1 + alone.length };
       await world.drive.withAssistant(limit, (assistant) => assistant.organize(source.id, plan));
       return { text: `${source.name} is sorted into ${list(wanted.map(({ name }) => name))}.`, open: source.id };
@@ -450,11 +449,10 @@ async function move({ what, to }: Extract<Intent, { do: "move" }>, world: World)
   const places = library.entries.filter(({ file, folder }) => !file && folder.kind === "folder" && folder.role === "owner");
   const into = toHome ? branches.find(({ folder }) => folder.id === drive.home)?.folder : to === THIS ? branches.find(({ folder }) => folder.id === world.here)?.folder : (await library.search(to.replace(/ folder$/, ""), places))[0]?.entry.folder;
   if (!into) return nothing(`I couldn’t find a folder called ${describe(to)}. Say “Create a folder called ${to.replace(/ folder$/, "")}” to make one.`);
-  const inside = new Set(within(branches, into.id).map(({ folder }) => folder.id));
   const found = await targets(what, world, (target) =>
-    target.file ? isOwnFile(target) && target.folder.id !== into.id : isOwned(target) && target.folder.parent !== null && target.folder.parent !== into.id && target.folder.id !== into.id && !within(branches, target.folder.id).some(({ folder }) => folder.id === into.id),
+    target.file ? isOwnFile(target) && target.folder.id !== into.id : isOwned(target) && target.folder.parent !== null && target.folder.parent !== into.id && !within(branches, target.folder.id).some(({ folder }) => folder.id === into.id),
   );
-  if (found.length === 0) return nothing(inside.size > 0 && what !== THIS ? `I couldn’t find ${describe(what)} among the things that can move to ${into.name}.` : "That can’t be moved there.");
+  if (found.length === 0) return nothing(what !== THIS ? `I couldn’t find ${describe(what)} among the things that can move to ${into.name}.` : "That can’t be moved there.");
   return {
     kind: "confirm",
     title: `Move to ${into.name}`,

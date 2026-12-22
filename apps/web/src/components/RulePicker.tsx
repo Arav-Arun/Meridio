@@ -1,4 +1,4 @@
-import { isAddress, parseAmount, type Rule } from "@meridio/core";
+import { formatAmount, isAddress, parseAmount, type Rule } from "@meridio/core";
 import { type FormEvent, useState } from "react";
 import { drive, network, useAction } from "../lib/app.tsx";
 import { Button, ErrorNote, Field, inputClass, Picker } from "./ui.tsx";
@@ -9,7 +9,7 @@ const KINDS = [["Closed", "Invited people"], ["Holds", "Token holders"], ["Asks"
 export function RulePicker({ id, rule }: { id: string; rule: Rule }) {
   const [kind, setKind] = useState(rule.tag);
   const [token, setToken] = useState(rule.tag === "Holds" ? rule.values[0] : network.usdc);
-  const [least, setLeast] = useState("1");
+  const [least, setLeast] = useState(rule.tag === "Holds" ? formatAmount(rule.values[1]) : "1");
   const [contract, setContract] = useState(rule.tag === "Asks" ? rule.values[0] : "");
   const { busy, error, run } = useAction();
 

@@ -5,10 +5,11 @@ import {
   type Bytes,
   Chain,
   concat,
-  ContractRefused,
+  FIRST_KEY,
   fromBase64Url,
   fromHex,
   isAddress,
+  isMissingFolder,
   type KeyAnswer,
   type KeyRequest,
   lockFor,
@@ -26,10 +27,6 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 as hash } from "@noble/hashes/sha2.js";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 
-/** The drive contract's "there is no such folder". */
-const NOT_FOUND = 1;
-/** Before a folder is on Stellar, only whoever is making it knows its id. They get its first key and no other. */
-const FIRST_KEY = "0".repeat(64);
 const MAX_REQUEST = 16 * 1024;
 /** Answers are locked for one person and questions name nobody, so any website may ask. */
 const HEADERS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-max-age": "86400", "cache-control": "no-store" };
@@ -80,11 +77,12 @@ export class Keeper {
     const { who, boxes, proof, folder, key, open } = read(request);
     if (!(await this.belongs(boxes, who, proof))) return {};
     const view = await this.stellar.drive("view", { id: fromHex(folder, 32), who }).catch((error: unknown) => {
-      if (error instanceof ContractRefused && error.code === NOT_FOUND) return null;
+      if (isMissingFolder(error)) return null;
       throw error;
     });
     // Names of later keys can be worked out early, so asking for one now would outlast somebody's access. They only get
-    // the key that the folder's document is locked with, and the one that its next document needs.
+    // the key that the folder's document is locked with, and the one that its next document needs. Before a folder is on
+    // Stellar, only whoever is making it knows its id, and there is just its first key to get.
     const keys = view ? [view.folder.lock, view.key].map(toHex) : [FIRST_KEY];
     if (view?.access.role === Role.None || !keys.includes(key)) return {};
     const half = this.make(`half/${folder}/${key}`);

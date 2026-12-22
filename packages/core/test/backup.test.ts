@@ -6,7 +6,7 @@ import { carBlock, carStart, readCar } from "../src/car.ts";
 import { identityFrom } from "../src/identity.ts";
 
 /** A drive with one file at the top and one in a folder, put in a backup the way `backup` does it. */
-async function drive() {
+async function drive(innerOwner?: Bytes) {
   const secret = random(32);
   const { boxes, home } = identityFrom(secret);
   const blocks: [Bytes, Bytes][] = [];
@@ -15,7 +15,7 @@ async function drive() {
   const inner = toHex(random(32));
   const common = { before: null, key: "k", owner: boxes.public };
   const write = async (version: number, text: string) =>
-    writeDocument(store, { ...common, folder: inner, version, secret: random(32), contents: { name: "Work", kind: "folder", files: [await file("Plan.txt", text)], folders: [] } });
+    writeDocument(store, { ...common, owner: innerOwner ?? boxes.public, folder: inner, version, secret: random(32), contents: { name: "Work", kind: "folder", files: [await file("Plan.txt", text)], folders: [] } });
   await write(1, "old plan");
   await write(2, "new plan");
   const root = await writeDocument(store, { ...common, folder: toHex(home.id), version: 1, secret: random(32), contents: { name: "My drive", kind: "folder", files: [await file("Hello.txt", "hello")], folders: [{ id: inner, kind: "folder", name: "Work", half: toBase64Url(random(32)) }] } });
@@ -29,6 +29,13 @@ test("a backup opens with the recovery key alone, at its newest version", async 
   const opened = await Promise.all(files.map(async ({ path, name, load }) => [[...path, name].join("/"), await (await load()).text()]));
   assert.deepEqual(opened, [["Hello.txt", "hello"], ["Work/Plan.txt", "new plan"]]);
   assert.deepEqual(folders.map(({ version }) => version), [1, 2]);
+});
+
+test("a folder still locked for its last owner doesn't keep the rest shut", async () => {
+  const { key, car } = await drive(boxKeys(random(32)).public);
+  const { files, locked } = await rescue(car, key);
+  assert.deepEqual(files.map(({ name }) => name), ["Hello.txt"]);
+  assert.deepEqual(locked, [["Work"]]);
 });
 
 test("a backup opens for nobody else, and shows no names", async () => {

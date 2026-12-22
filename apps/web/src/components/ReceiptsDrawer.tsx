@@ -1,16 +1,15 @@
 import type { Receipt } from "@meridio/core";
 import { Check, ExternalLink, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import { useEffect, useRef } from "react";
 import { useApp } from "../lib/app.tsx";
 import { explorer, formatAgo } from "../lib/format.ts";
+import { useModal } from "./ui.tsx";
 
 /** What each action on this device did, with links to check it on Stellar. */
 export function ReceiptsDrawer({ onClose }: { onClose: () => void }) {
   const { receipts } = useApp();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  const modal = useModal(onClose);
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(event) => event.target === ref.current && onClose()} aria-label="Activity"
+    <dialog {...modal} aria-label="Activity"
       className="mt-0 mr-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-ink bg-card p-0 text-ink">
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">

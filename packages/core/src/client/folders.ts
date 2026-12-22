@@ -2,7 +2,7 @@ import { type Bytes, fromBase64Url, fromHex, random, same, toBase64Url, toHex } 
 import { toCid } from "../blocks.ts";
 import { lockFor, unlock } from "../boxes.ts";
 import { derive, unseal } from "../crypto.ts";
-import { type ChildRecord, type Contents, type Envelope, type FileRecord, type FolderKind, type Halves, lockWays, openAsOwner, openWays, readContents, readEnvelope, type Ways, writeDocument } from "../document.ts";
+import { type ChildRecord, type Contents, type Envelope, FIRST_KEY, type FileRecord, type FolderKind, type Halves, lockWays, openAsOwner, openWays, readContents, readEnvelope, type Ways, writeDocument } from "../document.ts";
 import { type Action, type Approval, type Grant, type Home, Role, type View } from "../generated/drive.ts";
 import { approvalMessage } from "../history.ts";
 import { guardKey } from "../identity.ts";
@@ -40,12 +40,11 @@ const STALE = 4;
 const MAX_TRIES = 5;
 const VIEWS_AT_ONCE = 20;
 
-/** The name of every folder's first key. Later ones are named by the contract. */
-const FIRST_KEY = "0".repeat(64);
-
 /** Stellar limits how much one question may read, so many folders take a few questions. Missing folders are left out. */
 async function views(ctx: Context, ids: string[]): Promise<Map<string, View>> {
-  const byActor = Map.groupBy(await Promise.all(ids.map(async (id) => ({ id, who: ((await ctx.actors.get(id)) ?? myself(ctx)).account }))), ({ who }) => who);
+  // Where it isn't clear yet who they are, they're asked for as themselves.
+  const actorFor = async (id: string) => (await ctx.actors.get(id)?.catch(() => undefined)) ?? myself(ctx);
+  const byActor = Map.groupBy(await Promise.all(ids.map(async (id) => ({ id, who: (await actorFor(id)).account }))), ({ who }) => who);
   const groups = [...byActor].flatMap(([who, all]) => Array.from({ length: Math.ceil(all.length / VIEWS_AT_ONCE) }, (_, i) => ({ who, ids: all.slice(i * VIEWS_AT_ONCE, (i + 1) * VIEWS_AT_ONCE).map(({ id }) => fromHex(id, 32)) })));
   const answers = await Promise.all(groups.map((group) => ctx.chain.drive("views", group)));
   return new Map(answers.flat().map(([id, seen]) => [toHex(id), seen]));

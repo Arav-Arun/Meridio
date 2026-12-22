@@ -32,7 +32,6 @@ const PROBLEMS: Record<DriveErrorCode, Problem> = {
   "too-many-owners": { title: "Five is the most", detail: "Remove a way to sign in before you add another." },
   "has-own-drive": { title: "That one already has its own drive", detail: "Linking it here would hide the files in that drive. Use another wallet or a new passkey." },
   "in-use": { title: "You just approved with the one you’re removing", detail: "Sign in with another one first, then remove it." },
-  cancelled: { title: "Cancelled", detail: "Nothing was changed." },
 };
 
 /** Where the drive contract's own reason says more than "refused". Numbers are from contracts/drive/src/types.rs. */

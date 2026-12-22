@@ -40,7 +40,7 @@ interface PeopleProps {
   access: AccessList;
   canManage: boolean;
   owns: boolean;
-  /** Leaves out the owner and the folder above, where a list already shows both. */
+  /** Leaves out the owner and the folders above, where a list already shows both. */
   brief?: boolean;
 }
 
@@ -48,7 +48,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
   const { busy, error, run } = useAction();
   const [removing, setRemoving] = useState<Member | "everyone">();
   const { owner, members, above, sale, nextOwner } = access;
-  const fromAbove = above?.members.filter(({ state }) => state !== "ended") ?? [];
+  const fromAbove = above.filter(({ state }) => state !== "ended");
   const hasBuyers = members.some(({ kind, state }) => kind === "buyer" && state !== "ended");
   const removable = members.filter((member) => member.kind !== "buyer");
   const remove = () =>
@@ -66,7 +66,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
           {...(member.kind === "buyer" && { subtitle: member.until === null ? "Paid for it, so it stays theirs" : "Paid for this time" })}
           actions={canManage && member.kind !== "buyer" && <Button variant="quiet" className="px-2" onClick={() => setRemoving(member)} aria-label={`Remove ${member.label}`}>Remove</Button>} />
       ))}
-      {!brief && fromAbove.length > 0 && <p className="pt-1 text-sm text-muted">These people can open the folder above, so they can open this too:</p>}
+      {!brief && fromAbove.length > 0 && <p className="pt-1 text-sm text-muted">These people can open a folder this is in, so they can open this too:</p>}
       {!brief && fromAbove.map((member) => <Ticket key={member.id} address={member.id} title={member.label} role={member.role} until={member.until} state={member.state} />)}
       {sale && <p className="text-sm">For sale for {formatAmount(sale.price)} {tokenName(sale.token)}. Anyone who pays gets in.</p>}
       {nextOwner && <p className="text-sm">Offered to {nextOwner.name ?? "somebody"}, who becomes the owner by accepting.</p>}
@@ -80,7 +80,7 @@ export function People({ id, access, canManage, owns, brief = false }: PeoplePro
             {removing !== "everyone" && removing.kind === "shop" && " AI agents can’t buy this any more, and ones that paid can’t download it again."}
             {removing === "everyone" && (sale || nextOwner) && " Any sale or offer of ownership ends too."}
             {removing === "everyone" && hasBuyers && " People who paid keep what they bought."}
-            {fromAbove.length > 0 && " Whoever can open the folder above can still open this. Remove them there."}
+            {fromAbove.length > 0 && " Whoever can open a folder this is in can still open this. Remove them there."}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="quiet" onClick={() => setRemoving(undefined)}>Cancel</Button>

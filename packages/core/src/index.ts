@@ -1,10 +1,10 @@
 export * from "./blocks.ts";
 export * from "./boxes.ts";
 export * from "./bytes.ts";
-export { accountAddress, accountInterface, accountSalt, Chain, ContractRefused, driveInterface, type Origin, walletOrigin } from "./chain.ts";
+export { accountAddress, accountInterface, accountSalt, Chain, ContractRefused, driveInterface, isMissingFolder, type Origin, walletOrigin } from "./chain.ts";
 export * from "./client/index.ts";
 export { type Content, readContent, storeContent } from "./content.ts";
-export { type Contents, lockWays, openWays, readContents, readEnvelope, writeDocument } from "./document.ts";
+export { type Contents, FIRST_KEY, lockWays, openWays, readContents, readEnvelope, writeDocument } from "./document.ts";
 export type { Owner } from "./generated/account.ts";
 export type { Action, Entry, Rule, Sharing, View } from "./generated/drive.ts";
 export { Role } from "./generated/drive.ts";

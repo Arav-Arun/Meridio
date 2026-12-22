@@ -80,15 +80,16 @@ export class Drive {
   organize = (from: string, groups: moving.Group[]) => moving.organize(this.ctx, from, groups);
   checkCopy = (file: FileEntry, copy: Blob) => files.checkCopy(this.ctx, file, copy);
 
-  // Sharing. A single file is shared through a folder that holds only that file.
+  // A copy to keep
   /** All of My drive in one encrypted file, and the key that opens it without Meridio. */
   backup = () => backup.backup(this.ctx);
   recoveryKey = () => backup.recoveryKey(this.ctx);
+
+  // Sharing. A single file is shared through a folder that holds only that file.
   findPerson = (who: string) => sharing.findPerson(this.ctx, who);
   share = (place: Place, who: Person, terms: ShareTerms) => sharing.share(this.ctx, place, who, terms);
   shareWithTeam = async (place: Place, team: string, terms: ShareTerms) => sharing.shareWithTeam(this.ctx, await this.shareable(place), team, terms);
   createLink = (place: Place, terms: ShareTerms) => sharing.createLink(this.ctx, place, terms);
-  shareByLink = async (place: Place, terms: ShareTerms) => (await this.createLink(place, terms)).link;
   request = (what: string, who: Person, until: number | null) => sharing.request(this.ctx, what, who, until);
   changeEnd = (id: string, member: Member, until: number) => sharing.changeEnd(this.ctx, id, member, until);
   unshare = (id: string, members: Pick<Member, "id" | "kind">[]) => sharing.unshare(this.ctx, id, members);
@@ -136,7 +137,7 @@ export class Drive {
     assistant.withAssistant(this.ctx, limit, (ctx) => work(new Drive(ctx)));
 
   /** The folder that stands for a place. Making one for a file gives nobody access. */
-  shareable = ({ folder, file }: Place): Promise<string> => (file ? alone.aloneFolder(this.ctx, { folder, file }) : Promise.resolve(folder));
+  private readonly shareable = ({ folder, file }: Place): Promise<string> => (file ? alone.aloneFolder(this.ctx, { folder, file }) : Promise.resolve(folder));
   /** The id `shareable` will give, known before it's made. */
   shareableId = async ({ folder, file }: Place): Promise<string> => (file ? (await alone.standIn(this.ctx, { folder, file })).id : folder);
 }

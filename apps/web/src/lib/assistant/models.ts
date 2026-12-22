@@ -15,6 +15,13 @@ function start(): Worker {
     waiting.get(data.id)?.(data);
     waiting.delete(data.id);
   });
+  // A worker that can't start, or runs out of memory, never answers. The next question gets a new one.
+  made.addEventListener("error", ({ message }) => {
+    made.terminate();
+    if (worker === made) worker = undefined;
+    for (const [id, answer] of waiting) answer({ id, error: message || "The model stopped" });
+    waiting.clear();
+  });
   return made;
 }
 

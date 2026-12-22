@@ -1,10 +1,8 @@
 // The file format that IPFS itself uses to carry blocks around (CARv1), so a backup can be put on any IPFS node.
 
-import { BlockMissing, type Blocks } from "./blocks.ts";
+import { BlockMissing, type Blocks, RAW_SHA256 } from "./blocks.ts";
 import { type Bytes, concat, same, sha256, toHex, utf8 } from "./bytes.ts";
 
-/** What comes before the hash in the IPFS name of each of our blocks. */
-const RAW_SHA256 = Uint8Array.of(0x01, 0x55, 0x12, 0x20);
 const CID_LENGTH = RAW_SHA256.length + 32;
 
 /** {"roots": [the first block], "version": 1} in DAG-CBOR. */

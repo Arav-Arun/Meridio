@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PaymentPayload, PaymentRequired, PaymentRequirements } from "@x402/core/types";
-import { type BoxKeys, boxKeys, type Bytes, ContractRefused, driveInterface, type FoundFile, fromBase64Url, fromHex, type Network, openTree, passesIn, type Reader, readContent, readEnvelope, Role, type Sharing, toBase64Url, toHex } from "@meridio/core";
+import { type BoxKeys, boxKeys, type Bytes, ContractRefused, driveInterface, type FoundFile, fromBase64Url, fromHex, isMissingFolder, type Network, openTree, passesIn, type Reader, readContent, readEnvelope, Role, type Sharing, toBase64Url, toHex } from "@meridio/core";
 import { Address, scValToNative, Transaction, xdr } from "@stellar/stellar-sdk";
 import type { Relayer } from "./relayer.ts";
 
@@ -9,8 +9,6 @@ import type { Relayer } from "./relayer.ts";
 // time, so nobody can end up with only one of the two. See https://x402.org and docs/x402.md.
 
 const VERSION = 2;
-/** The contract's "there is no such folder". */
-const NOT_FOUND = 1;
 /** How long a program may take to pay, in seconds. */
 const PAY_WITHIN = 120;
 
@@ -38,22 +36,19 @@ interface Parts {
 
 export class AgentShop {
   private readonly parts: Parts;
-  private readonly name: PaymentRequirements["network"];
+  /** This Stellar network, as x402 writes it. */
+  readonly chainName: PaymentRequirements["network"];
   private readonly boxes: BoxKeys;
 
   constructor(parts: Parts) {
     this.parts = parts;
-    this.name = parts.network.passphrase.startsWith("Test") ? "stellar:testnet" : "stellar:pubnet";
+    this.chainName = parts.network.passphrase.startsWith("Test") ? "stellar:testnet" : "stellar:pubnet";
     this.boxes = boxKeys(this.make("boxes"));
   }
 
   /** A seller locks a pass for this key. Without one, the shop can't open a folder any more than a stranger can. */
   get publicKey(): Bytes {
     return this.boxes.public;
-  }
-
-  get chainName(): PaymentRequirements["network"] {
-    return this.name;
   }
 
   /** The price of a folder, in the words of x402. Nothing if it isn't for sale to programs. */
@@ -75,7 +70,7 @@ export class AgentShop {
       accepts: [
         {
           scheme: "exact",
-          network: this.name,
+          network: this.chainName,
           asset: offer.token,
           amount: offer.price.toString(),
           payTo: offer.payees[0]!.to,
@@ -145,7 +140,7 @@ export class AgentShop {
 }
 
 function missing(error: unknown): [] {
-  if (error instanceof ContractRefused && error.code === NOT_FOUND) return [];
+  if (isMissingFolder(error)) return [];
   throw error;
 }
 

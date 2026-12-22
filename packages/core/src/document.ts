@@ -64,6 +64,9 @@ export interface Envelope {
   body: string;
 }
 
+/** The name of every folder's first key. Later ones are named by the contract. */
+export const FIRST_KEY = "0".repeat(64);
+
 export interface Listing {
   title: string;
   about: string;

@@ -3,19 +3,22 @@ import { toCid } from "../blocks.ts";
 import { lockFor } from "../boxes.ts";
 import { driveInterface } from "../chain.ts";
 import { seal } from "../crypto.ts";
-import { type Action, type Grant, type Offer, Role, type Rule, type Sharing } from "../generated/drive.ts";
+import { type Action, type Grant, type Offer, Role, type Rule, type Sharing, type View } from "../generated/drive.ts";
 import { readEntry } from "../history.ts";
 import { guardKey } from "../identity.ts";
 import { isAddress, shortAddress } from "../names.ts";
 import { DriveError } from "./errors.ts";
 import { type Activity, activity } from "./activity.ts";
-import { act, sharingOf, view } from "./actors.ts";
+import { act, sharingOf, view, viewAs } from "./actors.ts";
 import { ensureAlone } from "./alone.ts";
 import { addFolder, approve, change, halfOf, homeId, lock, newRecord, noteBytes, open, ownerBox, type Report, roleName, teamNoteKey } from "./folders.ts";
 import { A_LINK, labelsIn, makePass, type NewPass, type Note, THE_SHOP } from "./passes.ts";
 import type { Context } from "./session.ts";
 import { walk } from "./tree.ts";
 import type { AccessList, FileEntry, Folder, Member, NewSale, OwnerSigner, Person, Place, RoleName, Sale, ShareTerms } from "./types.ts";
+
+const HISTORY_TRIES = 5;
+const HISTORY_AGAIN_MS = 1_000;
 
 const ROLES = { viewer: Role.Viewer, editor: Role.Editor, manager: Role.Manager } as const;
 
@@ -128,10 +131,10 @@ export async function unshare(ctx: Context, id: string, members: Pick<Member, "i
 
 export const unshareEveryone = (ctx: Context, id: string): Promise<void> =>
   ctx.receipts.run("Remove everyone's access", async (report) => {
-    const hadShop = (await passAlready(ctx, id, { label: THE_SHOP })) !== undefined;
-    await lock(ctx, id, report);
     // Programs that paid get their files through the shop, and what people paid for stays theirs.
-    if (hadShop && (await hasBuyers(ctx, id))) await letShopIn(ctx, id, report);
+    const needsShop = (await passAlready(ctx, id, { label: THE_SHOP })) !== undefined && (await hasBuyers(ctx, id));
+    await lock(ctx, id, report);
+    if (needsShop) await letShopIn(ctx, id, report);
     await closeToStrangers(ctx, id, report);
   });
 
@@ -139,7 +142,6 @@ export async function accessList(ctx: Context, id: string): Promise<AccessList> 
   const [{ owner, folder }, sharing] = await Promise.all([view(ctx, id), sharingOf(ctx, id)]);
   const envelope = sharing.offer.length > 0 ? (await open(ctx, id)).envelope : undefined;
   const [offer] = sharing.offer;
-  const above = folder.follows && folder.home.tag === "Inside" ? toHex(folder.home.values[0]) : null;
   const sale: Sale | null =
     offer && envelope?.listing
       ? {
@@ -152,12 +154,25 @@ export async function accessList(ctx: Context, id: string): Promise<AccessList> 
       : null;
   return {
     owner: await ctx.person(owner),
-    members: [...(await members(ctx, sharing.people, sharing.teams)), ...(await buyers(ctx, id))],
-    above: above ? { folder: above, members: (await accessList(ctx, above)).members } : null,
+    members: await members(ctx, id, sharing),
+    above: await membersAbove(ctx, folder),
     rule: sharing.rule,
     sale,
     nextOwner: sharing.next_owner ? await ctx.person(sharing.next_owner) : null,
   };
+}
+
+/**
+ * Everyone who gets in because they can open a folder this one is in, however far up. Stellar is asked directly, since
+ * whoever was given only this folder can't open the ones above.
+ */
+async function membersAbove(ctx: Context, { follows, home }: View["folder"]): Promise<Member[]> {
+  if (!follows || home.tag !== "Inside") return [];
+  const id = toHex(home.values[0]);
+  const [{ folder }, sharing] = await Promise.all([viewAs(ctx, id, ctx.session.account), sharingOf(ctx, id)]);
+  const found = [...(await membersAbove(ctx, folder)), ...(await members(ctx, id, sharing))];
+  // A team or a buyer can be in several of them. The nearest one counts.
+  return [...new Map(found.map((member) => [member.id, member])).values()];
 }
 
 /** The contract keeps what each buyer paid for, but no list of them. The folder's history has everyone who ever bought it. */
@@ -176,7 +191,8 @@ async function buyers(ctx: Context, id: string): Promise<Member[]> {
   );
 }
 
-async function members(ctx: Context, people: Sharing["people"], teams: Sharing["teams"]): Promise<Member[]> {
+/** Everyone who was let into this folder itself, or paid for it. */
+async function members(ctx: Context, id: string, { people, teams }: Sharing): Promise<Member[]> {
   const now = Math.floor(Date.now() / 1000);
   const labels = await labelsIn(ctx, people);
   const member = (id: string, grant: Grant, who: Pick<Member, "kind" | "label" | "account">): Member => {
@@ -185,7 +201,7 @@ async function members(ctx: Context, people: Sharing["people"], teams: Sharing["
     const state = until !== null && until <= now ? "ended" : from > now ? "waiting" : "active";
     return { id, ...who, role: roleName(grant.role) as Exclude<RoleName, "owner">, from, until, state };
   };
-  return Promise.all([
+  const invited = await Promise.all([
     // Somebody could also have been let in openly, under their own account.
     ...people.map(async ([who, grant]) => member(who, grant, await whoseIs(ctx, labels.get(who) ?? (who.startsWith("C") ? who : undefined)))),
     ...teams.map(async ([team, grant]) => {
@@ -194,6 +210,7 @@ async function members(ctx: Context, people: Sharing["people"], teams: Sharing["
       return member(id, grant, { kind: "team", label: name });
     }),
   ]);
+  return [...invited, ...(await buyers(ctx, id))];
 }
 
 async function whoseIs(ctx: Context, label: string | undefined): Promise<Pick<Member, "kind" | "label" | "account">> {
@@ -255,7 +272,15 @@ export function needsBuyerAccess({ genuine, entries }: Activity): boolean {
   return entries.some(({ action }) => action.tag === "Bought" && (action.values[1] === null || action.values[1] > latest));
 }
 
-const hasBuyers = async (ctx: Context, id: string) => needsBuyerAccess(await activity(ctx, id));
+/** Our copy of the history is a moment behind Stellar, so right after a change it's read again before assuming the worst. */
+async function hasBuyers(ctx: Context, id: string): Promise<boolean> {
+  let history = await activity(ctx, id);
+  for (let tries = 1; !history.genuine && tries < HISTORY_TRIES; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, HISTORY_AGAIN_MS));
+    history = await activity(ctx, id);
+  }
+  return needsBuyerAccess(history);
+}
 
 /** Every file a buyer gets: those in the folder, and in the folders inside it that open to the same people. */
 async function filesForBuyers(ctx: Context, id: string): Promise<FileEntry[]> {

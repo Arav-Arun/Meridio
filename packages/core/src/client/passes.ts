@@ -1,13 +1,14 @@
 // Sharing without saying with whom. Everyone who gets into a folder does so under an address made for that folder alone,
 // so Stellar shows that somebody has access and until when, but not who. See `Pass` in identity.ts for the keys.
 
-import { type Blocks } from "../blocks.ts";
+import { BlockMissing, type Blocks } from "../blocks.ts";
 import { type BoxKeys, boxKeys, lockFor, unlock } from "../boxes.ts";
 import { type Bytes, concat, fromBase64Url, random, toBase64Url, toHex, utf8 } from "../bytes.ts";
 import { seal, unseal } from "../crypto.ts";
 import type { FolderKind } from "../document.ts";
 import type { Grant } from "../generated/drive.ts";
 import { openPass, type Pass, passAddress } from "../identity.ts";
+import { isAddress } from "../names.ts";
 import type { Context } from "./session.ts";
 
 /** What sharing a folder hands over: its key half and enough to show it before opening. */
@@ -98,7 +99,12 @@ export async function passesIn(blocks: Pick<Blocks, "get">, mine: BoxKeys, peopl
 
 /** Who each pass is for: an account, a link or the shop. Only the owner and whoever shared it can find out. */
 export async function labelsIn(ctx: Context, people: People): Promise<Map<string, string>> {
-  const labels = await Promise.all(people.filter(([who]) => isPass(who)).map(async ([who, { note }]) => [who, await labelOf(ctx, who, new Uint8Array(note))] as const));
+  // A note that was never stored mustn't hide everybody else in the list.
+  const labelFor = (who: string, note: Uint8Array) => labelOf(ctx, who, new Uint8Array(note)).catch((error: unknown) => {
+    if (error instanceof BlockMissing) return undefined;
+    throw error;
+  });
+  const labels = await Promise.all(people.filter(([who]) => isPass(who)).map(async ([who, { note }]) => [who, await labelFor(who, note)] as const));
   return new Map(labels.filter((entry): entry is [string, string] => entry[1] !== undefined));
 }
 
@@ -113,22 +119,23 @@ function labelOf(ctx: Context, who: string, note: Bytes): Promise<string | undef
   return label;
 }
 
-/** Anyone can put anything on Stellar as a note, so one that makes no sense is the same as no note. */
-function parse(note: Bytes): Partial<PassNote> {
-  try {
-    return read<PassNote>(note);
-  } catch {
-    return {};
-  }
-}
-
 async function openLabel(ctx: Context, who: string, note: Bytes): Promise<string | undefined> {
   const { account, identity } = ctx.session;
   const block = await ctx.blocks.get(note);
-  const { labels = [] } = parse(block);
-  for (const box of labels) {
-    const opened = await unlock(identity.boxes, fromBase64Url(box)).catch(() => undefined);
-    if (opened) return read<{ label: string }>(opened).label;
+  return (await readLabel(identity.boxes, block)) ?? ((await readPass(identity.boxes, block, who)) && account);
+}
+
+/** Whoever shares a folder writes this, and can write anything. What makes no sense is the same as no label. */
+export async function readLabel(mine: BoxKeys, note: Bytes): Promise<string | undefined> {
+  try {
+    for (const box of read<PassNote>(note).labels) {
+      const opened = await unlock(mine, fromBase64Url(box)).catch(() => undefined);
+      if (!opened) continue;
+      const { label } = read<{ label: string }>(opened);
+      return label === A_LINK || label === THE_SHOP || isAddress(label) ? label : undefined;
+    }
+  } catch {
+    // Not a note at all.
   }
-  return (await readPass(identity.boxes, block, who)) && account;
+  return undefined;
 }

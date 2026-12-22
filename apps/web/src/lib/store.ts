@@ -22,7 +22,11 @@ export function createDeviceStore(): DeviceStore {
     await update<CryptoKey>(KEY, (installed) => (chosen = installed ?? fresh), database);
     return chosen;
   };
-  const deviceKey = () => (key ??= loadKey());
+  const deviceKey = () =>
+    (key ??= loadKey().catch((error: unknown) => {
+      key = undefined; // Tried again next time.
+      throw error;
+    }));
 
   return {
     async get(name) {

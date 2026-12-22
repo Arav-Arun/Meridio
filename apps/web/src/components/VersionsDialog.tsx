@@ -45,7 +45,10 @@ function CheckCopy({ file }: { file: FileEntry }) {
       </div>
       <input ref={picker} type="file" hidden onChange={(event) => {
         const [copy] = event.target.files ?? [];
-        if (copy) void run(async () => setAnswer(await drive.checkCopy(file, copy)));
+        if (copy) {
+          setAnswer(undefined);
+          void run(async () => setAnswer(await drive.checkCopy(file, copy)));
+        }
         event.target.value = "";
       }} />
       <div role="status">

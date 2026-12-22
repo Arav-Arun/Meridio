@@ -1,7 +1,7 @@
 // Search that never leaves this device. It reads files the way the person does, through the drive, keeps what it
 // learned encrypted, and forgets a file as soon as the person can't open it any more.
 
-import { type Branch, type DeviceStore, type FileEntry, type Folder, fromBase64, toBase64, utf8 } from "@meridio/core";
+import { BlockMissing, type Branch, type DeviceStore, type FileEntry, type Folder, fromBase64, isDriveError, toBase64, utf8 } from "@meridio/core";
 
 /** Turns texts into lists of numbers, where similar meanings give similar lists. */
 export type Embed = (texts: string[]) => Promise<Float32Array[]>;
@@ -112,13 +112,15 @@ export class Library {
     const unread = fresh.filter((entry) => !kept[entry.key]);
     for (const [done, entry] of unread.entries()) {
       onProgress?.(unread.length - done);
-      const text = entry.file ? (await this.readText(entry.file).catch(() => "")).slice(0, MAX_TEXT) : "";
+      let unreachable = false;
+      const read = entry.file && (await this.readText(entry.file).catch((error: unknown) => void (unreachable = error instanceof BlockMissing || isDriveError(error))));
+      const text = (read ?? "").slice(0, MAX_TEXT);
       if (generation !== this.generation) return;
       const vectors = (await this.embed(pieces(entry, text)).catch(() => [])).map(shrink);
       if (generation !== this.generation) return;
       Object.assign(entry, { text, vectors });
-      // Without its meaning, the entry is tried again next time.
-      if (vectors.length > 0) kept[entry.key] = { text, vectors: vectors.map((vector) => toBase64(new Uint8Array(vector.buffer as ArrayBuffer))) };
+      // Without its meaning, or its contents because of a bad connection, the entry is tried again next time.
+      if (vectors.length > 0 && !unreachable) kept[entry.key] = { text, vectors: vectors.map((vector) => toBase64(new Uint8Array(vector.buffer as ArrayBuffer))) };
     }
     onProgress?.(0);
     const current = new Set(fresh.map(({ key }) => key));

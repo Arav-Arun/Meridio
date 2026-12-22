@@ -29,8 +29,7 @@ export type DriveErrorCode =
   /** It already opens a drive of its own. */
   | "has-own-drive"
   /** It can't remove itself. */
-  | "in-use"
-  | "cancelled";
+  | "in-use";
 
 export class DriveError extends Error {
   readonly code: DriveErrorCode;

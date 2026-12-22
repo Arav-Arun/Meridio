@@ -1,16 +1,13 @@
 import { fromBase64Url, fromHex, toHex } from "../bytes.ts";
-import { type Chain, ContractRefused } from "../chain.ts";
+import { type Chain, isMissingFolder } from "../chain.ts";
 import { type Access, type Methods, Role, type Sharing, type View } from "../generated/drive.ts";
 import { DriveError } from "./errors.ts";
 import type { Actor } from "./keepers.ts";
 import { type Held, passesIn } from "./passes.ts";
 import type { Context } from "./session.ts";
 
-/** The contract's "there is no such folder", from contracts/drive/src/types.rs. */
-const NOT_FOUND = 1;
-
 const missing = (error: unknown): never => {
-  if (error instanceof ContractRefused && error.code === NOT_FOUND) throw new DriveError("not-found");
+  if (isMissingFolder(error)) throw new DriveError("not-found");
   throw error;
 };
 

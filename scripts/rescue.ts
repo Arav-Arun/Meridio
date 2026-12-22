@@ -14,7 +14,7 @@ const input = createInterface({ input: process.stdin });
 const [line] = (await once(input, "line")) as [string];
 input.close();
 
-const { files, folders } = await rescue(new Uint8Array(await readFile(resolve(here, from))), line.trim().toLowerCase());
+const { files, folders, locked } = await rescue(new Uint8Array(await readFile(resolve(here, from))), line.trim().toLowerCase());
 const taken = new Set<string>();
 for (const file of files) {
   const path = resolve(here, to, placeFor(file));
@@ -24,6 +24,7 @@ for (const file of files) {
   console.log(`✓ ${path}`);
 }
 console.log(`${files.length} files opened with the recovery key alone.`);
+for (const path of locked) console.log(`✗ ${path.join("/")} is locked with somebody else's key, so it was left out.`);
 
 const chain = new Chain(testnet);
 const versions = await Promise.all(folders.map(async ({ id, version }) => (await chain.drive("view", { id: fromHex(id, 32), who: testnet.drive })).folder.version === version)).catch(() => undefined);

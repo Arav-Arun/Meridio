@@ -114,6 +114,12 @@ export function accountAddress(network: Network, origin: Origin): string {
   return StrKey.encodeContract(hash(preimage.toXDR()));
 }
 
+/** The drive contract's "there is no such folder", from contracts/drive/src/types.rs. */
+const NOT_FOUND = 1;
+
+/** Whether the drive contract answered that there is no such folder. */
+export const isMissingFolder = (error: unknown): boolean => error instanceof ContractRefused && error.code === NOT_FOUND;
+
 export class ContractRefused extends Error {
   /** The contract's own error number, if it gave one. */
   readonly code: number | undefined;

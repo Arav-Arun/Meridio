@@ -45,7 +45,7 @@ await step("Deleting a folder ends access to what was shared inside it", async (
   await ana.upload(inner.id, [text("Room 12", "Hotel.txt")]);
   const [hotel] = (await ana.page(inner.id)).files;
   await ana.share({ folder: inner.id }, friend, viewer);
-  const link = await ana.shareByLink({ folder: inner.id, file: hotel!.id }, viewer);
+  const { link } = await ana.createLink({ folder: inner.id, file: hotel!.id }, viewer);
   const visitor = connect();
   const opened = await visitor.openLink(link);
   assert.equal(opened.files.length, 1);
@@ -96,7 +96,7 @@ await step("A link to a folder opens the folders inside it", async () => {
   await ana.upload(goa.id, [text("Fort", "Fort.txt")]);
   const hidden = await ana.createFolder(album.id, "Only me", "folder", false);
   await ana.upload(hidden.id, [text("Diary", "Diary.txt")]);
-  const { files } = await connect().openLink(await ana.shareByLink({ folder: album.id }, viewer));
+  const { files } = await connect().openLink((await ana.createLink({ folder: album.id }, viewer)).link);
   assert.deepEqual(files.map(({ path, name }) => [...path, name].join("/")), ["Beach.txt", "Goa/Fort.txt"]);
   assert.equal(await (await files[1]!.load()).text(), "Fort");
 });

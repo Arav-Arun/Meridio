@@ -104,8 +104,8 @@ export type NewSale = Omit<Sale, "listing"> & { listing: Pick<Listing, "title" |
 export interface AccessList {
   owner: Person;
   members: Member[];
-  /** People who get in through the folder above. */
-  above: { folder: string; members: Member[] } | null;
+  /** People who get in through the folders above. */
+  above: Member[];
   rule: Rule;
   sale: Sale | null;
   nextOwner: Person | null;

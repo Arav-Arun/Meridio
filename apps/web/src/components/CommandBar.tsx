@@ -14,7 +14,7 @@ import { FilePreview } from "./FilePreview.tsx";
 import { FileIcon, KindIcon } from "./rows.tsx";
 import { shopLink } from "./SellDialog.tsx";
 import { SendLink } from "./SendLink.tsx";
-import { Button, ErrorNote } from "./ui.tsx";
+import { Button, ErrorNote, useModal } from "./ui.tsx";
 import { VersionsDialog } from "./VersionsDialog.tsx";
 
 /** Things worth asking about this person's own files. The ones that end in a space wait for a name. */
@@ -63,7 +63,7 @@ export function CommandBar() {
 type Stage = { plan: Plan; next: Intent[] } | { done: Done };
 
 function CommandDialog({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const modal = useModal(onClose);
   const box = useRef<HTMLInputElement>(null);
   const [path, go] = useLocation();
   const { branches, unread, error: unreadable } = useLibrary();
@@ -73,7 +73,6 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
   const [hits, setHits] = useState<Hit[]>([]);
   const [file, setFile] = useState<ReactNode>(null);
   const { busy, error, run } = useAction();
-  useEffect(() => dialog.current?.showModal(), []);
 
   // Results show while typing, so plain searching needs no Enter.
   useEffect(() => {
@@ -122,7 +121,7 @@ function CommandDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <dialog ref={dialog} onClose={onClose} onClick={(event) => event.target === dialog.current && onClose()} aria-label="Search and commands"
+    <dialog {...modal} aria-label="Search and commands"
       className="mx-auto mt-[min(12vh,7rem)] mb-auto w-[calc(100%-1.5rem)] max-w-2xl border border-ink bg-card p-0 text-ink">
       <form onSubmit={(event) => {
         event.preventDefault();

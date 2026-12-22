@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Branch, DeviceStore, FileEntry, Folder } from "@meridio/core";
+import { type Branch, type DeviceStore, DriveError, type FileEntry, type Folder } from "@meridio/core";
 import { labelFor } from "../src/group.ts";
 import { Library } from "../src/library.ts";
 
@@ -103,4 +103,23 @@ test("sign-out clears even a search index write that already started", async () 
   finish.resolve();
   await Promise.all([indexing, clearing]);
   assert.equal(await store.get("library"), null);
+});
+
+test("a file that couldn't be downloaded is read again, and one that can't be read isn't", async () => {
+  const store = memory();
+  const branches = home([file("a", "Offer.txt"), file("b", "Broken.pdf")]);
+  let online = false;
+  const asked: string[] = [];
+  const library = () => new Library(store, async ({ name }) => {
+    asked.push(name);
+    if (name === "Broken.pdf") throw new Error("Not a PDF");
+    if (!online) throw new DriveError("offline");
+    return "Your salary";
+  }, embed);
+  await library().sync(branches, "home");
+  online = true;
+  const later = library();
+  await later.sync(branches, "home");
+  assert.deepEqual(asked, ["Offer.txt", "Broken.pdf", "Offer.txt"]);
+  assert.equal(later.entries.find(({ name }) => name === "Offer.txt")?.text, "Your salary");
 });

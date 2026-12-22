@@ -1,11 +1,10 @@
 import { type Bytes, fromHex, random, same, sha256, toHex } from "../bytes.ts";
 import { RemoteBlocks } from "../blocks.ts";
 import { accountInterface, authorize, type Call, Chain, directoryInterface, driveInterface, passProof, type Signer } from "../chain.ts";
-import type { Halves } from "../document.ts";
+import type { ChildRecord, Halves } from "../document.ts";
 import type { Owner } from "../generated/account.ts";
 import type { Methods } from "../generated/drive.ts";
 import { type Identity, identityFrom, type SigningKey, signingKey } from "../identity.ts";
-import type { ChildRecord } from "../document.ts";
 import type { Network } from "../networks.ts";
 import { sameOwner, signedBy } from "../owners.ts";
 import { Api } from "./api.ts";
@@ -19,6 +18,8 @@ import type { DeviceStore, Me, OwnerKey, OwnerSigner, Person } from "./types.ts"
 
 const DAY = 24 * 60 * 60;
 const DEVICE_DAYS = 30;
+/** The directory's error number, from contracts/directory/src/lib.rs. */
+const NAME_TAKEN = 2;
 /** Accounts belong to one set of contracts, so a session from another set is never picked up. */
 const savedAs = (ctx: Context) => `session:${ctx.chain.network.drive}`;
 
@@ -253,6 +254,9 @@ export async function claimName(ctx: Context, name: string): Promise<Me> {
     method: "claim",
     args: directoryInterface.args("claim", { account, name, keys }),
     says: "Take a name on Meridio.",
+  }).catch((error: unknown) => {
+    // Somebody else was faster.
+    throw error instanceof DriveError && error.contractCode === NAME_TAKEN ? new DriveError("name-taken") : error;
   });
   const me = ctx.begin({ ...ctx.session, name });
   await save(ctx);

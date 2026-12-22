@@ -1,5 +1,5 @@
 import { Address, Asset, Keypair, nativeToScVal, Operation } from "@stellar/stellar-sdk";
-import type { Chain } from "@meridio/core";
+import { type Chain, ContractRefused } from "@meridio/core";
 import type { Relayer } from "./relayer.ts";
 
 const FRIENDBOT = "https://friendbot.stellar.org";
@@ -37,7 +37,11 @@ export class Faucet {
   /** Buys USDC with XLM on Stellar's own exchange when there isn't enough left. */
   private async restock(): Promise<void> {
     const bank = this.bank.publicKey();
-    const left = await this.chain.balance(this.chain.network.usdc, bank).catch(() => 0n);
+    // Until its first purchase the account can't hold USDC, and the token refuses to say how much it has.
+    const left = await this.chain.balance(this.chain.network.usdc, bank).catch((error: unknown) => {
+      if (error instanceof ContractRefused) return 0n;
+      throw error;
+    });
     if (left >= GIFT) return;
     await this.relayer.sendPlain(
       [

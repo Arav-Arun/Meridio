@@ -1,5 +1,5 @@
 import { ChevronLeft, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import { type ButtonHTMLAttributes, Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, Fragment, type MouseEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { menuPosition } from "../lib/drive-view.ts";
 import { explain } from "../lib/errors.ts";
@@ -51,16 +51,29 @@ export function FileName({ name }: { name: string }) {
   return name.split(/(?<=_)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
 }
 
-/** A modal built on the browser's own <dialog>, which handles focus, Escape and the backdrop. */
-export function Dialog({ title, onClose, children, wide = false }: DialogProps) {
+/** What a <dialog> needs to open as a modal, and to close with Escape or a click beside it. */
+export function useModal(onClose: () => void) {
   const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+  const pressedBeside = useRef(false);
   useEffect(() => ref.current?.showModal(), []);
+  return {
+    ref,
+    onClose,
+    // Selecting text can end beside the box, and that mustn't throw away what was typed.
+    onPointerDown: ({ target }: MouseEvent) => void (pressedBeside.current = target === ref.current),
+    onClick: ({ target }: MouseEvent) => {
+      if (pressedBeside.current && target === ref.current) onClose();
+    },
+  };
+}
+
+/** A modal built on the browser's own <dialog>, which handles the focus. */
+export function Dialog({ title, onClose, children, wide = false }: DialogProps) {
+  const modal = useModal(onClose);
+  const titleId = useId();
   return (
     <dialog
-      ref={ref}
-      onClose={onClose}
-      onClick={(event) => event.target === ref.current && onClose()}
+      {...modal}
       aria-labelledby={titleId}
       className={cx("m-auto w-[calc(100%-2rem)] border border-ink bg-card p-0 text-ink", wide ? "max-w-3xl" : "max-w-lg")}
     >

@@ -12,7 +12,8 @@ export interface Blocks {
   get(hash: Bytes): Promise<Bytes>;
 }
 
-const CID_V1_RAW_SHA256 = Uint8Array.of(0x01, 0x55, 0x12, 0x20);
+/** What comes before the hash in the IPFS name of each of our blocks. */
+export const RAW_SHA256 = Uint8Array.of(0x01, 0x55, 0x12, 0x20);
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 /** Writes a block's name the way IPFS does. */
@@ -20,7 +21,7 @@ export function toCid(hash: Uint8Array): string {
   let text = "b";
   let held = 0;
   let bits = 0;
-  for (const byte of concat(CID_V1_RAW_SHA256, hash)) {
+  for (const byte of concat(RAW_SHA256, hash)) {
     held = ((held << 8) | byte) & 0xfff;
     bits += 8;
     while (bits >= 5) {
@@ -44,7 +45,7 @@ export function fromCid(cid: string): Bytes {
       bytes.push((held >> bits) & 0xff);
     }
   }
-  const hash = Uint8Array.from(bytes.slice(CID_V1_RAW_SHA256.length));
+  const hash = Uint8Array.from(bytes.slice(RAW_SHA256.length));
   if (hash.length !== 32 || toCid(hash) !== cid) throw new Error("Not the address of a raw block");
   return hash;
 }
