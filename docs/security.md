@@ -8,7 +8,7 @@ We reviewed our own three contracts, the key service and how accounts are made o
 - The newest part, several owners for one account, twice: once while building it and once from the start again.
 - Who can call what, signatures and replays, payments, time limits, ownership, storage lifetimes, limits and arithmetic.
 - **A randomized test.** It makes random folders, shares, teams, moves, sales and ownership changes. After every step it checks that nobody without access has ever seen the folder's current key. The fixed contract passed 1,500 stories of 70 steps each. A shorter run is part of `cargo test`.
-- Every npm package the app and the server use, with `pnpm audit --prod`. It lists nothing.
+- Every npm package the app and the server use, with `pnpm audit --prod`. It listed nothing on 30 December 2026, after we moved `axios`, which the Stellar SDK brings in, to a version without its two known advisories.
 - All 228 Rust packages the contracts are built and tested with, against the [OSV](https://osv.dev) database. See [Dependencies](#dependencies).
 
 Not done: formal verification, a Soroban-specific scanner, and a review by somebody else.

@@ -2,7 +2,7 @@
 
 **Meridio is an encrypted drive for freelancers and creators.** Share drafts for review, then deliver the final files as soon as your client pays. A single Stellar transaction transfers USDC to you and grants your client access.
 
-[Try Meridio on testnet](https://meridioapp.xyz) · [See a client delivery](https://meridioapp.xyz/#delivery) · [Verify a 2 USDC purchase on Stellar](https://stellar.expert/explorer/testnet/tx/8c467d80f30b48b52bcbea7d8678cfe9dc10f90e2ef56c67bb5b65d2e3c5424d)
+[Try Meridio on testnet](https://meridioapp.xyz) · [See a client delivery](https://meridioapp.xyz/#delivery) · [Verify a 2 USDC purchase on Stellar](https://stellar.expert/explorer/testnet/tx/8c467d80f30b48b52bcbea7d8678cfe9dc10f90e2ef56c67bb5b65d2e3c5424d) · [Watch the demo on YouTube](https://youtu.be/DHGyK34aX0Q)
 
 https://github.com/user-attachments/assets/71ccb88a-6424-4d3a-8a36-f6bea97b78f0
 
@@ -133,6 +133,16 @@ Meridio runs on Stellar testnet and Filecoin Calibration. The contracts have had
 - [MetaMask joins an account made with a passkey](https://stellar.expert/explorer/testnet/tx/029341a82df3d76441d979715c3b8e09750034b2a9ad39d02be3a28f259d3850)
 - [That MetaMask approves a payment of 1 USDC](https://stellar.expert/explorer/testnet/tx/7737c955f9652718f34b2c10dda2ea0b77fd0153941beb7eccb2a6de0b6aaa6a)
 
+## Current limits
+
+The demo works end to end on testnet. It isn't ready for real money or sensitive files yet:
+
+- **Testnet only.** Payments use test USDC, and encrypted copies go to Filecoin's test network. Stellar resets its testnet from time to time, which would erase the contracts and everything on them.
+- **No independent audit.** We [reviewed the contracts ourselves](docs/security.md) with an AI assistant.
+- **We run all three key services.** Until other people run them, you trust us not to combine two of them to open folders that are for sale or open by a rule.
+- **Ending access can't take back a copy.** Someone who saved a file keeps it. For paid and token-based access, a saved key may also open updates until midnight UTC.
+- **Filecoin copies take time.** They go out about every ten minutes, and later if a provider is down. Until then, a new file is only on our server.
+
 <a name="run-it"></a>
 
 ## How to run
@@ -154,7 +164,7 @@ For contract verification, install Rust, the `wasm32v1-none` target and Stellar 
 ```bash
 pnpm test && pnpm typecheck
 (cd contracts && cargo test)
-pnpm verify                          # the contracts on Stellar are this code, and the transactions above happened
+pnpm verify                          # the contracts on Stellar are this code, and the transactions above happened (needs Rust and Stellar CLI)
 pnpm verify <folder id>              # a folder's document matches Stellar, and who serves it without us
 pnpm --filter @meridio/api run live  # four whole stories with new people on testnet, about 15 minutes
 ```

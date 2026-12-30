@@ -31,7 +31,7 @@ With a wallet key, the server sends every block to each provider within about te
 | --- | --- | --- |
 | `FILECOIN_KEY` | A new wallet's secret key, starting with `0x` | The same, for a wallet that holds only what storage costs |
 | `FILECOIN_NETWORK` | `calibration` | `mainnet` |
-| `FILECOIN_PROVIDERS` | Numbers from Filecoin's registry, such as `56,62` | Such as `36,38` |
+| `FILECOIN_PROVIDERS` | Numbers from Filecoin's registry, such as `2,62` | Such as `36,38` |
 
 1. Make a wallet only for this, because the server has its key.
 2. Fund it with FIL for transactions and USDFC, a dollar token, for storage. On the test network, `https://forest-explorer.chainsafe.dev/api/claim_token_all?address=<address>` gives both for free.
